@@ -20,8 +20,9 @@ export function AINotice() {
 
 export function Footer() {
   return (
-    <footer className="relative z-10 mt-16 border-t border-white/5 py-6 text-center text-xs uppercase tracking-[0.25em] text-steel/50">
-      Created by DEAKIN RESEARCH &amp; TECHNOLOGY CLUB
+    <footer className="relative z-10 mt-16 border-t border-white/5 px-4 py-6 text-center text-xs uppercase tracking-[0.25em] text-steel/50">
+      <p>Presented by DEAKIN RESEARCH &amp; TECHNOLOGY CLUB</p>
+      <p className="mt-2 text-[11px] tracking-[0.2em] text-steel/40">Made by DHYEY RAJPARA, SHLOKA KAMDAR, AYUSH JAIN, NANDINI ANUMULA</p>
     </footer>
   );
 }

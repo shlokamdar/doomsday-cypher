@@ -267,7 +267,7 @@ describe("clock, squads, notifications, backups", () => {
   it("creates squads with unique usernames and temporary passwords", async () => {
     const w = await adminWorld();
     const a = await w.admin.actions.createTeam("Alpha", ["Sam Lee", "Sam Lee", "Zoë Ádám"]);
-    expect(a.credentials.map((c) => c.username)).toEqual(["sam.lee", "sam.lee2", "zoe.adam"]);
+    expect(a.credentials.map((c) => c.username)).toEqual(["s.lee", "sa.lee", "z.adam"]);
     expect(new Set(a.credentials.map((c) => c.password)).size).toBe(3);
     await expect(w.admin.actions.createTeam("alpha", ["X"])).rejects.toThrow(/already exists/);
     await expect(w.admin.actions.createTeam("Big", ["a", "b", "c", "d", "e", "f"])).rejects.toThrow(/at most 5/);
@@ -690,5 +690,36 @@ describe("team passwords and disqualification", () => {
     const r = await w.admin.actions.createTeam("Five", ["A", "B", "C", "D", "E"]);
     expect(r.credentials).toHaveLength(5);
     await expect(w.admin.actions.createTeam("Six", ["A", "B", "C", "D", "E", "F"])).rejects.toThrow(/at most 5/);
+  });
+});
+
+describe("short usernames", () => {
+  it("uses first initial + last name, adding letters of the first name on a clash", async () => {
+    const w = await adminWorld();
+    const a = await w.admin.actions.createTeam("A", ["Kevil Patel", "Moxesh Shah", "Harsha Deepak Gehani"]);
+    const b = await w.admin.actions.createTeam("B", ["Krupal Patel", "Hitarth Shah", "Krishna Patel", "Bhavya Jayeshkumar Patel"]);
+    const c = await w.admin.actions.createTeam("C", ["Kevin Patel", "Madonna"]);
+    expect(a.credentials.map((x) => x.username)).toEqual(["k.patel", "m.shah", "h.gehani"]);
+    expect(b.credentials.map((x) => x.username)).toEqual(["kr.patel", "h.shah", "kri.patel", "b.patel"]);
+    expect(c.credentials.map((x) => x.username)).toEqual(["ke.patel", "madonna"]);
+  });
+
+  it("Admin can shorten existing usernames; earlier teams get first pick, Admin's own name is untouched", async () => {
+    const w = await adminWorld();
+    const t1 = await w.admin.actions.createTeam("First", ["Kevil Patel"]);
+    const t2 = await w.admin.actions.createTeam("Second", ["Krupal Patel"]);
+    const r = await w.admin.actions.shortenUsernames();
+    await w.admin.refresh();
+    const name = (id: string) => w.admin.getView()!.users!.find((u) => u.id === id)!.username;
+    expect([name(t1.credentials[0].userId), name(t2.credentials[0].userId)]).toEqual(["k.patel", "kr.patel"]);
+    expect(w.admin.getView()!.users!.find((u) => u.role === "admin")!.username).toBe("admin");
+    expect(r.changed).toBe(0); // already short, nothing to change
+    // passwords keep working after a rename (players log in by picking their name)
+    const p = await w.backend();
+    await p.actions.login(t2.teamId, t2.credentials[0].userId, t2.credentials[0].password);
+    expect(p.getView()!.me?.username).toBe("kr.patel");
+    const pl = await w.backend();
+    await pl.actions.login(t1.teamId, t1.credentials[0].username, t1.credentials[0].password);
+    await expect(pl.actions.shortenUsernames()).rejects.toThrow(/Admin only/);
   });
 });

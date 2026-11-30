@@ -805,11 +805,20 @@ function notArchived(c) {
   if (c.archivedAt) throw new UserError(`"${c.title}" is archived. Restore it first.`);
   return c;
 }
+function shortUsername(displayName, exists) {
+  const words = displayName.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (!words.length) words.push("agent");
+  const first = words[0];
+  const last = words.length > 1 ? words[words.length - 1].slice(0, 20) : "";
+  const candidates = [];
+  if (last) for (let n = 1; n <= first.length; n++) candidates.push(`${first.slice(0, n)}.${last}`);
+  else candidates.push(first.slice(0, 20));
+  for (const c of candidates) if (!exists(c)) return c;
+  const base = candidates[0];
+  for (let i = 2; ; i++) if (!exists(`${base}${i}`)) return `${base}${i}`;
+}
 function makeUsername(db, displayName, taken) {
-  const base = displayName.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "").slice(0, 24) || "agent";
-  const exists = (u) => taken.has(u) || db.users.some((x) => x.username === u);
-  let name = base;
-  for (let i = 2; exists(name); i++) name = `${base}${i}`;
+  const name = shortUsername(displayName, (u) => taken.has(u) || db.users.some((x) => x.username === u));
   taken.add(name);
   return name;
 }
@@ -1375,6 +1384,24 @@ var METHODS = {
       const u = db.users.find((x) => x.id === userId);
       if (!u || u.role !== "player") throw new UserError("Member not found.", 404);
       db.users = db.users.filter((x) => x.id !== u.id);
+    }
+  },
+  /** Gives every player a short username (k.patel style). Earlier teams get first pick on clashes. */
+  shortenUsernames: {
+    auth: "admin",
+    fn({ db }) {
+      const teamOrder = new Map([...db.teams].sort((a, b) => a.createdAt - b.createdAt).map((t, i) => [t.id, i]));
+      const players = db.users.filter((u) => u.role === "player").sort((a, b) => (teamOrder.get(a.teamId ?? "") ?? 1e9) - (teamOrder.get(b.teamId ?? "") ?? 1e9) || a.createdAt - b.createdAt);
+      const reserved = new Set(db.users.filter((u) => u.role !== "player").map((u) => u.username));
+      const assigned = /* @__PURE__ */ new Set();
+      const changes = [];
+      for (const u of players) {
+        const next = shortUsername(u.displayName, (x) => reserved.has(x) || assigned.has(x));
+        assigned.add(next);
+        if (next !== u.username) changes.push({ displayName: u.displayName, from: u.username, to: next });
+        u.username = next;
+      }
+      return { changed: changes.length, changes };
     }
   },
   /** Disqualify (or reinstate) a team: it can't submit or open hints and is left off the scoreboard. */

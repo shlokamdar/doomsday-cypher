@@ -52,6 +52,7 @@ export interface Actions {
   addMember(teamId: string, displayName: string): Promise<Credential>;
   resetPassword(userId: string, password?: string): Promise<Credential>;
   setDisqualified(teamId: string, disqualified: boolean): Promise<{ disqualified: boolean }>;
+  shortenUsernames(): Promise<{ changed: number; changes: { displayName: string; from: string; to: string }[] }>;
   removeMember(userId: string): Promise<unknown>;
   deleteTeam(teamId: string): Promise<unknown>;
 
@@ -106,6 +107,7 @@ export const ACTION_NAMES: (keyof Actions)[] = [
   "addMember",
   "resetPassword",
   "setDisqualified",
+  "shortenUsernames",
   "removeMember",
   "deleteTeam",
   "postNotification",

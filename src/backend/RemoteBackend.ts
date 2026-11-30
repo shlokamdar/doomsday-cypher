@@ -155,7 +155,12 @@ export class RemoteBackend implements Backend {
     }
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      if (res.status === 401 && method !== "login" && method !== "changePassword") this.store.removeItem(TOKEN_KEY);
+      if (res.status === 401 && method !== "login" && method !== "changePassword") {
+        // The login has ended: drop it and refresh at once, so the page shows the login screen.
+        this.store.removeItem(TOKEN_KEY);
+        await this.fetchState(true).catch(() => undefined);
+        throw new ApiError("Your session has ended. Please log in again.", 401);
+      }
       throw new ApiError(body.error || `Request failed (${res.status})`, res.status);
     }
     if (body.token) this.store.setItem(TOKEN_KEY, body.token);
@@ -185,7 +190,13 @@ export class RemoteBackend implements Backend {
       return;
     }
     const res = await this.f(url, { headers: this.headers(), cache: "no-store" });
-    if (!res.ok) throw new ApiError(res.status === 401 ? "Log in again to download this file." : "That file isn't available.", res.status);
+    if (res.status === 401) {
+      // The login has ended: drop it and refresh at once, so the page shows the login screen.
+      this.store.removeItem(TOKEN_KEY);
+      await this.fetchState(true).catch(() => undefined);
+      throw new ApiError("Your session has ended. Please log in again, then download the file.", 401);
+    }
+    if (!res.ok) throw new ApiError("That file isn't available.", res.status);
     const href = URL.createObjectURL(await res.blob());
     const a = document.createElement("a");
     a.href = href;

@@ -1941,7 +1941,10 @@ async function handleState(req, deps) {
     const url = new URL(req.url, "http://local");
     const v = url.searchParams.get("v");
     const t = Number(url.searchParams.get("t"));
-    if (v) {
+    const tok = bearer(req);
+    const tokParts = tok ? tok.split(".") : null;
+    const tokExpired = !!tokParts && (tokParts.length !== 4 || !(Number(tokParts[1]) > now));
+    if (v && !tokExpired) {
       const meta = parseMeta(await deps.store.readMeta());
       const crossed = meta.times.some((x) => Number.isFinite(t) && x > t && x <= now);
       if (meta.version === v && !crossed) {

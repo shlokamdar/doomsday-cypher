@@ -90,7 +90,12 @@ export async function handleState(req: Req, deps: ServerDeps): Promise<Res> {
     const t = Number(url.searchParams.get("t"));
 
     // Cheap path: same version and no scheduled moment crossed since the caller's last fetch.
-    if (v) {
+    // Never taken for an expired or malformed login: the full answer tells the page to log out.
+    // (Only the expiry inside the token is read here; the signature is checked on the full path.)
+    const tok = bearer(req);
+    const tokParts = tok ? tok.split(".") : null;
+    const tokExpired = !!tokParts && (tokParts.length !== 4 || !(Number(tokParts[1]) > now));
+    if (v && !tokExpired) {
       const meta = parseMeta(await deps.store.readMeta());
       const crossed = meta.times.some((x) => Number.isFinite(t) && x > t && x <= now);
       if (meta.version === v && !crossed) {

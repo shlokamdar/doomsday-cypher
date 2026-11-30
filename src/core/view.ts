@@ -101,6 +101,7 @@ export function buildView(db: DB, viewerId: string | null, now: number, version 
       id: t.id,
       name: t.name,
       createdAt: t.createdAt,
+      ...(t.disqualified ? { disqualified: true } : {}),
       members: db.users
         .filter((u) => u.teamId === t.id && u.role === "player")
         .map((u) => (isAdmin || u.id === me?.id ? { id: u.id, username: u.username, displayName: u.displayName } : { id: u.id, displayName: u.displayName })),
@@ -115,7 +116,7 @@ export function buildView(db: DB, viewerId: string | null, now: number, version 
     popups: structuredClone(db.popups),
   };
   if (sessionInvalid) view.sessionInvalid = true;
-  if (isAdmin) view.users = db.users.map((u) => publicUser(u, true));
+  if (isAdmin) view.users = db.users.map((u) => ({ ...publicUser(u, true), tempPassword: u.tempPassword ?? null }));
   return view;
 }
 

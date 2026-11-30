@@ -435,7 +435,7 @@ function defaultSettings() {
     startsAt: null,
     endsAt: null,
     durationMinutes: 180,
-    teamSize: 3,
+    teamSize: 5,
     scoreboardVisible: true,
     freezeAt: null,
     submissionsPerMinute: 10,
@@ -825,6 +825,7 @@ async function newMember(db, team, displayName, now, taken) {
     passwordSalt: salt,
     passwordHash: await hashPassword(password, salt),
     mustChangePassword: true,
+    tempPassword: password,
     createdAt: now
   };
   db.users.push(user);
@@ -934,6 +935,9 @@ function replaceDb(target, next) {
 function teamSolved(db, teamId, challengeId) {
   return db.submissions.some((s) => s.teamId === teamId && s.challengeId === challengeId && s.correct);
 }
+function notDisqualified(db, teamId) {
+  if (db.teams.find((t) => t.id === teamId)?.disqualified) throw new UserError("Your team has been disqualified. Please talk to the organisers.", 403);
+}
 var METHODS = {
   /* ---- auth ---- */
   login: {
@@ -986,6 +990,7 @@ var METHODS = {
       user.passwordSalt = newSalt();
       user.passwordHash = await hashPassword(next, user.passwordSalt);
       user.mustChangePassword = false;
+      user.tempPassword = null;
       return { __session: user.id };
     }
   },
@@ -994,6 +999,7 @@ var METHODS = {
     auth: "player",
     async fn({ db, actor, now }, challengeId, valueRaw) {
       const user = actor;
+      notDisqualified(db, user.teamId);
       const teamId = user.teamId;
       const c = db.challenges.find((x) => x.id === challengeId);
       if (!c || !liveFor(c, now)) throw new UserError("Challenge not found.", 404);
@@ -1029,6 +1035,7 @@ var METHODS = {
     auth: "player",
     fn({ db, actor, now }, challengeId, indexRaw) {
       const user = actor;
+      notDisqualified(db, user.teamId);
       const c = db.challenges.find((x) => x.id === challengeId);
       if (!c || !liveFor(c, now)) throw new UserError("Challenge not found.", 404);
       const phase = clockPhase(db.settings, now);
@@ -1345,13 +1352,17 @@ var METHODS = {
   },
   resetPassword: {
     auth: "admin",
-    async fn({ db }, userId) {
+    async fn({ db }, userId, customRaw) {
       const u = db.users.find((x) => x.id === userId);
       if (!u) throw new UserError("Member not found.", 404);
-      const password = tempPassword();
+      const custom = typeof customRaw === "string" ? customRaw.trim() : "";
+      if (custom && custom.length < 6) throw new UserError("Use at least 6 characters.");
+      if (custom.length > 100) throw new UserError("That password is too long.");
+      const password = custom || tempPassword();
       u.passwordSalt = newSalt();
       u.passwordHash = await hashPassword(password, u.passwordSalt);
       u.mustChangePassword = true;
+      u.tempPassword = password;
       u.failedLogins = 0;
       u.lockedUntil = null;
       const team = db.teams.find((t) => t.id === u.teamId);
@@ -1364,6 +1375,16 @@ var METHODS = {
       const u = db.users.find((x) => x.id === userId);
       if (!u || u.role !== "player") throw new UserError("Member not found.", 404);
       db.users = db.users.filter((x) => x.id !== u.id);
+    }
+  },
+  /** Disqualify (or reinstate) a team: it can't submit or open hints and is left off the scoreboard. */
+  setDisqualified: {
+    auth: "admin",
+    fn({ db, now }, teamId, value) {
+      const t = findTeam(db, teamId);
+      t.disqualified = bool(value, "Disqualified");
+      notify(db, now, t.disqualified ? `${t.name} has been disqualified` : `${t.name} has been reinstated`, "", "info");
+      return { disqualified: t.disqualified };
     }
   },
   deleteTeam: {
@@ -1641,6 +1662,7 @@ function buildView(db, viewerId, now, version = "0", sessionInvalid = false) {
       id: t.id,
       name: t.name,
       createdAt: t.createdAt,
+      ...t.disqualified ? { disqualified: true } : {},
       members: db.users.filter((u) => u.teamId === t.id && u.role === "player").map((u) => isAdmin || u.id === me?.id ? { id: u.id, username: u.username, displayName: u.displayName } : { id: u.id, displayName: u.displayName })
     })),
     challengeTypes: db.challengeTypes.map((t) => ({ ...t })),
@@ -1653,7 +1675,7 @@ function buildView(db, viewerId, now, version = "0", sessionInvalid = false) {
     popups: structuredClone(db.popups)
   };
   if (sessionInvalid) view.sessionInvalid = true;
-  if (isAdmin) view.users = db.users.map((u) => publicUser(u, true));
+  if (isAdmin) view.users = db.users.map((u) => ({ ...publicUser(u, true), tempPassword: u.tempPassword ?? null }));
   return view;
 }
 function upcomingTimes(db, now) {

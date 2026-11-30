@@ -270,7 +270,7 @@ describe("clock, squads, notifications, backups", () => {
     expect(a.credentials.map((c) => c.username)).toEqual(["sam.lee", "sam.lee2", "zoe.adam"]);
     expect(new Set(a.credentials.map((c) => c.password)).size).toBe(3);
     await expect(w.admin.actions.createTeam("alpha", ["X"])).rejects.toThrow(/already exists/);
-    await expect(w.admin.actions.createTeam("Big", ["a", "b", "c", "d"])).rejects.toThrow(/at most 3/);
+    await expect(w.admin.actions.createTeam("Big", ["a", "b", "c", "d", "e", "f"])).rejects.toThrow(/at most 5/);
     const imp = await w.admin.actions.importTeams("team,member1,member2,member3\nGamma,Al,Bo\n,Nobody\nDelta,Di");
     expect(imp.credentials).toHaveLength(3);
     expect(imp.errors).toHaveLength(1);
@@ -633,5 +633,62 @@ describe("login lockout", () => {
     // the counters never reach anyone's view
     await w.admin.refresh();
     expect(JSON.stringify(w.admin.getView())).not.toMatch(/failedLogins|lockedUntil/);
+  });
+});
+
+describe("team passwords and disqualification", () => {
+  it("Admin can see temporary passwords until the player sets their own; players never can", async () => {
+    const w = await adminWorld();
+    const { teamId, credentials } = await w.admin.actions.createTeam("Pw Team", ["Ann", "Bob"]);
+    const temp = () => w.admin.getView()!.users!.find((u) => u.id === credentials[0].userId)!.tempPassword;
+    await w.admin.refresh();
+    expect(temp()).toBe(credentials[0].password);
+
+    const p = await w.backend();
+    await p.actions.login(teamId, credentials[0].username, credentials[0].password);
+    expect(JSON.stringify(p.getView())).not.toContain(credentials[0].password); // not even to themselves
+    expect(JSON.stringify(p.getView())).not.toContain(credentials[1].password); // nor teammates'
+    await p.actions.changePassword(credentials[0].password, "my-own-pass-1");
+    await w.admin.refresh();
+    expect(temp()).toBeNull(); // their own password is never stored
+
+    // Admin reset with a typed password: viewable again, and it works
+    const c = await w.admin.actions.resetPassword(credentials[0].userId, "typed-by-admin");
+    expect(c.password).toBe("typed-by-admin");
+    expect(temp()).toBe("typed-by-admin");
+    await expect(w.admin.actions.resetPassword(credentials[0].userId, "short")).rejects.toThrow(/at least 6/);
+    const p2 = await w.backend();
+    await p2.actions.login(teamId, credentials[0].username, "typed-by-admin");
+    // random reset still works when no password is given
+    expect((await w.admin.actions.resetPassword(credentials[1].userId)).password).toMatch(/^[\w-]{14}$/);
+  });
+
+  it("disqualified teams can't submit or open hints and leave the scoreboard; reinstating restores them", async () => {
+    const w = await startedEvent();
+    const flag = randomFlag();
+    const { id } = await w.admin.actions.postSingle(input({ flag, points: 100, hints: [{ text: "h", cost: 10 }] }), { mode: "now" });
+    const { teamId, players } = await joinSquad(w, w.admin, "Cheaters");
+    await players[0].actions.submitFlag(id, flag);
+    await w.admin.actions.setDisqualified(teamId, true);
+    await expect(players[0].actions.submitFlag(id, "IAMDOOM{x}")).rejects.toThrow(/disqualified/);
+    await expect(players[0].actions.unlockHint(id, 0)).rejects.toThrow(/disqualified/);
+    await w.admin.refresh();
+    const v = w.admin.getView()!;
+    expect(v.teams.find((t) => t.id === teamId)!.disqualified).toBe(true);
+    expect(computeStandings(v.teams, v.solves, v.hintUnlocks).some((s) => s.teamId === teamId)).toBe(false);
+    expect(v.solves.some((s) => s.teamId === teamId)).toBe(true); // data kept
+    await expect(players[0].actions.setDisqualified(teamId, false)).rejects.toThrow(/Admin only/);
+    await w.admin.actions.setDisqualified(teamId, false);
+    await w.admin.refresh();
+    const v2 = w.admin.getView()!;
+    expect(computeStandings(v2.teams, v2.solves, v2.hintUnlocks).find((s) => s.teamId === teamId)!.power).toBe(100);
+  });
+
+  it("new events allow teams of 5", async () => {
+    const w = await adminWorld();
+    expect(w.admin.getView()!.settings.teamSize).toBe(5);
+    const r = await w.admin.actions.createTeam("Five", ["A", "B", "C", "D", "E"]);
+    expect(r.credentials).toHaveLength(5);
+    await expect(w.admin.actions.createTeam("Six", ["A", "B", "C", "D", "E", "F"])).rejects.toThrow(/at most 5/);
   });
 });

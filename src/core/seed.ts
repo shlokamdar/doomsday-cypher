@@ -14,7 +14,7 @@ export function defaultSettings(): Settings {
     startsAt: null,
     endsAt: null,
     durationMinutes: 180,
-    teamSize: 3,
+    teamSize: 5,
     scoreboardVisible: true,
     freezeAt: null,
     submissionsPerMinute: 10,

@@ -67,6 +67,11 @@ export function BreachesPage() {
         </div>
       </section>
 
+      {team.disqualified && (
+        <div className="mb-6 rounded-md border border-breach/60 bg-breach/10 px-4 py-3 font-semibold text-breach" role="alert">
+          Your team has been disqualified, so you can't submit flags or open hints. Please talk to the organisers.
+        </div>
+      )}
       <LatestTransmission />
 
       <div className="scrollbar-thin -mx-4 mb-6 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Filter by category">

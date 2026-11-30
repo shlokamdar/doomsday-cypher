@@ -134,6 +134,11 @@ export function Header() {
             <>
               {team && <Emblem name={team.name} color={teamColor(team.id, view.teams)} size={32} />}
               <span className="hidden text-sm text-steel lg:inline">{me.displayName}</span>
+              {me.role === "player" && (
+                <Link to="/password" className="btn-ghost btn-sm" title="Change your password">
+                  Password
+                </Link>
+              )}
               <button className="btn-ghost btn-sm" onClick={logout}>
                 Log out
               </button>

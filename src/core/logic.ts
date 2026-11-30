@@ -92,7 +92,8 @@ export interface Standing {
  * Points = solve points − hint costs. Member points always sum to the team's points.
  */
 export function computeStandings(teams: ViewTeam[], solves: Solve[], hintUnlocks: HintUnlock[]): Standing[] {
-  const rows: Standing[] = teams.map((t) => {
+  // Disqualified teams are left off the scoreboard (their data is kept).
+  const rows: Standing[] = teams.filter((t) => !t.disqualified).map((t) => {
     const events: { at: number; delta: number; userId: string; kind: "solve" | "hint" }[] = [];
     for (const s of solves) if (s.teamId === t.id) events.push({ at: s.at, delta: s.points, userId: s.userId, kind: "solve" });
     for (const h of hintUnlocks) if (h.teamId === t.id) events.push({ at: h.at, delta: -h.cost, userId: h.userId, kind: "hint" });

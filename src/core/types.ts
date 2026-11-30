@@ -48,6 +48,11 @@ export interface User {
   failedLogins?: number;
   /** Login is refused until this time after too many wrong passwords. */
   lockedUntil?: number | null;
+  /**
+   * The temporary password Admin issued (new account or reset), kept so Admin can look it up.
+   * Cleared the moment the player sets their own password; players' own passwords are never stored.
+   */
+  tempPassword?: string | null;
   createdAt: number;
 }
 
@@ -55,6 +60,8 @@ export interface Team {
   id: string;
   name: string;
   createdAt: number;
+  /** Disqualified teams can't submit or open hints and are left off the scoreboard. Data is kept. */
+  disqualified?: boolean;
 }
 
 /** One of the 4 editable categories (difficulty tiers by default). */
@@ -182,6 +189,8 @@ export interface PublicUser {
   role: Role;
   teamId: string | null;
   mustChangePassword?: boolean;
+  /** Admin only: the current temporary password, if the member still has one. */
+  tempPassword?: string | null;
 }
 
 export interface ViewTeam {
@@ -190,6 +199,7 @@ export interface ViewTeam {
   createdAt: number;
   /** `username` is only sent to Admin and to the member themselves. */
   members: { id: string; username?: string; displayName: string }[];
+  disqualified?: boolean;
 }
 
 export interface ViewHint {

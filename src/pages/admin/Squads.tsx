@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Emblem } from "../../components/Art";
-import { downloadText } from "../../components/Bits";
+import { copyText, downloadText, Modal } from "../../components/Bits";
 import { Icon } from "../../components/Icons";
 import { teamColor } from "../../core/logic";
 import type { Credential, ViewTeam } from "../../core/types";
@@ -110,13 +110,20 @@ function SquadCard({ t, onCreds }: { t: ViewTeam; onCreds: (c: Credential[]) => 
   const { confirm } = useUi();
   const [rename, setRename] = useState<string | null>(null);
   const [newMember, setNewMember] = useState("");
+  const [shown, setShown] = useState<Record<string, boolean>>({});
+  const [resetFor, setResetFor] = useState<{ id: string; name: string } | null>(null);
+  const [customPw, setCustomPw] = useState("");
+  const { toast } = useUi();
   const users = view.users ?? [];
   return (
     <section className="plate p-4" data-testid="squad-card">
       <div className="flex items-center gap-3">
         <Emblem name={t.name} color={teamColor(t.id, view.teams)} size={44} />
         {rename === null ? (
-          <h3 className="h-display flex-1 truncate text-2xl">{t.name}</h3>
+          <h3 className="h-display flex flex-1 items-center gap-2 truncate text-2xl">
+            <span className="truncate">{t.name}</span>
+            {t.disqualified && <span className="chip shrink-0 border-breach/60 font-sans text-xs text-breach">Disqualified</span>}
+          </h3>
         ) : (
           <form
             className="flex flex-1 gap-2"
@@ -137,6 +144,26 @@ function SquadCard({ t, onCreds }: { t: ViewTeam; onCreds: (c: Credential[]) => 
           </button>
         )}
         <button
+          className={t.disqualified ? "btn-ghost btn-sm" : "btn-ghost btn-sm text-gold"}
+          disabled={busy}
+          onClick={async () => {
+            if (t.disqualified) {
+              if (await confirm({ title: `Reinstate ${t.name}?`, body: "They can submit flags and open hints again, and return to the scoreboard with all their points.", confirmLabel: "Reinstate" }))
+                await run(() => actions.setDisqualified(t.id, false), `${t.name} reinstated.`);
+            } else if (
+              await confirm({
+                title: `Disqualify ${t.name}?`,
+                body: "They can still log in, but can't submit flags or open hints, and they're removed from the scoreboard. Their data is kept, so you can reinstate them later.",
+                danger: true,
+                confirmLabel: "Disqualify",
+              })
+            )
+              await run(() => actions.setDisqualified(t.id, true), `${t.name} disqualified.`);
+          }}
+        >
+          {t.disqualified ? "Reinstate" : "Disqualify"}
+        </button>
+        <button
           className="btn-ghost btn-sm text-breach"
           aria-label={`Delete ${t.name}`}
           onClick={async () => {
@@ -154,15 +181,37 @@ function SquadCard({ t, onCreds }: { t: ViewTeam; onCreds: (c: Credential[]) => 
             <li key={m.id} className="flex flex-wrap items-center gap-2 rounded bg-void/40 px-3 py-2 text-sm">
               <span className="flex-1 text-white">{m.displayName}</span>
               <code className="text-steel/70">{m.username}</code>
-              {u?.mustChangePassword && <span className="chip border-gold/40 text-gold">temp password</span>}
+              {u?.tempPassword ? (
+                <span className="flex items-center gap-1">
+                  <span className="chip border-gold/40 text-gold">temp password</span>
+                  <code className="rounded bg-void/70 px-2 py-0.5 font-mono text-gold" data-testid="temp-password">
+                    {shown[m.id] ? u.tempPassword : "••••••••"}
+                  </code>
+                  <button className="btn-ghost btn-sm" onClick={() => setShown((x) => ({ ...x, [m.id]: !x[m.id] }))} aria-label={`${shown[m.id] ? "Hide" : "Show"} ${m.displayName}'s password`}>
+                    {shown[m.id] ? "Hide" : "Show"}
+                  </button>
+                  <button
+                    className="btn-ghost btn-sm"
+                    aria-label={`Copy ${m.displayName}'s password`}
+                    onClick={async () => {
+                      await copyText(u.tempPassword!);
+                      toast("success", "Password copied.");
+                    }}
+                  >
+                    <Icon.Copy size={14} />
+                  </button>
+                </span>
+              ) : (
+                <span className="chip border-reactor/30 text-reactor/80" title="They chose their own password, so it can't be shown. Reset it if they forget it.">
+                  own password
+                </span>
+              )}
               <button
                 className="btn-ghost btn-sm"
                 disabled={busy}
-                onClick={async () => {
-                  if (await confirm({ title: `Reset ${m.displayName}'s password?`, body: "They'll be logged out everywhere and get a new temporary password.", confirmLabel: "Reset" })) {
-                    const c = await run(() => actions.resetPassword(m.id), "Password reset.");
-                    if (c) onCreds([c]);
-                  }
+                onClick={() => {
+                  setCustomPw("");
+                  setResetFor({ id: m.id, name: m.displayName });
                 }}
               >
                 Reset password
@@ -199,6 +248,39 @@ function SquadCard({ t, onCreds }: { t: ViewTeam; onCreds: (c: Credential[]) => 
           </button>
         </form>
       )}
+      <Modal open={!!resetFor} onClose={() => setResetFor(null)} title={<h2 className="h-display text-3xl">Reset {resetFor?.name}'s password</h2>}>
+        {resetFor && (
+          <form
+            className="grid gap-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const c = await run(() => actions.resetPassword(resetFor.id, customPw.trim() || undefined), "Password reset.");
+              if (c) {
+                setResetFor(null);
+                setShown((x) => ({ ...x, [resetFor.id]: true }));
+                onCreds([c]);
+              }
+            }}
+          >
+            <p className="text-sm text-steel/80">
+              They're logged out everywhere and must choose their own password next time they log in (if that's switched on in Settings). The new
+              password stays viewable here until they change it.
+            </p>
+            <label className="label" htmlFor="reset-pw">
+              New password (leave empty for a random one)
+            </label>
+            <input id="reset-pw" className="input font-mono" autoComplete="off" placeholder="Random" value={customPw} onChange={(e) => setCustomPw(e.target.value)} />
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-ghost" onClick={() => setResetFor(null)}>
+                Cancel
+              </button>
+              <button className="btn-primary" disabled={busy || (customPw.trim().length > 0 && customPw.trim().length < 6)}>
+                Reset password
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </section>
   );
 }

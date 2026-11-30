@@ -117,6 +117,7 @@ async function newMember(db: DB, team: Team, displayName: string, now: number, t
     passwordSalt: salt,
     passwordHash: await hashPassword(password, salt),
     mustChangePassword: true,
+    tempPassword: password,
     createdAt: now,
   };
   db.users.push(user);
@@ -232,6 +233,10 @@ function teamSolved(db: DB, teamId: string, challengeId: string) {
   return db.submissions.some((s) => s.teamId === teamId && s.challengeId === challengeId && s.correct);
 }
 
+function notDisqualified(db: DB, teamId: string | null) {
+  if (db.teams.find((t) => t.id === teamId)?.disqualified) throw new UserError("Your team has been disqualified. Please talk to the organisers.", 403);
+}
+
 /* ---------------- methods (the RPC whitelist) ---------------- */
 
 export const METHODS: Record<string, MethodSpec> = {
@@ -288,6 +293,7 @@ export const METHODS: Record<string, MethodSpec> = {
       user.passwordSalt = newSalt();
       user.passwordHash = await hashPassword(next, user.passwordSalt);
       user.mustChangePassword = false;
+      user.tempPassword = null; // their own password is never stored or shown
       return { __session: user.id };
     },
   },
@@ -297,6 +303,7 @@ export const METHODS: Record<string, MethodSpec> = {
     auth: "player",
     async fn({ db, actor, now }, challengeId: unknown, valueRaw: unknown): Promise<SubmitResult> {
       const user = actor!;
+      notDisqualified(db, user.teamId);
       const teamId = user.teamId!;
       const c = db.challenges.find((x) => x.id === challengeId);
       if (!c || !liveFor(c, now)) throw new UserError("Challenge not found.", 404);
@@ -332,6 +339,7 @@ export const METHODS: Record<string, MethodSpec> = {
     auth: "player",
     fn({ db, actor, now }, challengeId: unknown, indexRaw: unknown) {
       const user = actor!;
+      notDisqualified(db, user.teamId);
       const c = db.challenges.find((x) => x.id === challengeId);
       if (!c || !liveFor(c, now)) throw new UserError("Challenge not found.", 404);
       const phase = clockPhase(db.settings, now);
@@ -652,13 +660,18 @@ export const METHODS: Record<string, MethodSpec> = {
   },
   resetPassword: {
     auth: "admin",
-    async fn({ db }, userId: unknown): Promise<Credential> {
+    async fn({ db }, userId: unknown, customRaw: unknown): Promise<Credential> {
       const u = db.users.find((x) => x.id === userId);
       if (!u) throw new UserError("Member not found.", 404);
-      const password = tempPassword();
+      // Admin may type a specific password; otherwise a random one is generated.
+      const custom = typeof customRaw === "string" ? customRaw.trim() : "";
+      if (custom && custom.length < 6) throw new UserError("Use at least 6 characters.");
+      if (custom.length > 100) throw new UserError("That password is too long.");
+      const password = custom || tempPassword();
       u.passwordSalt = newSalt();
       u.passwordHash = await hashPassword(password, u.passwordSalt);
       u.mustChangePassword = true;
+      u.tempPassword = password;
       u.failedLogins = 0;
       u.lockedUntil = null; // a reset also unlocks the account
       const team = db.teams.find((t) => t.id === u.teamId);
@@ -671,6 +684,16 @@ export const METHODS: Record<string, MethodSpec> = {
       const u = db.users.find((x) => x.id === userId);
       if (!u || u.role !== "player") throw new UserError("Member not found.", 404);
       db.users = db.users.filter((x) => x.id !== u.id);
+    },
+  },
+  /** Disqualify (or reinstate) a team: it can't submit or open hints and is left off the scoreboard. */
+  setDisqualified: {
+    auth: "admin",
+    fn({ db, now }, teamId: unknown, value: unknown) {
+      const t = findTeam(db, teamId);
+      t.disqualified = bool(value, "Disqualified");
+      notify(db, now, t.disqualified ? `${t.name} has been disqualified` : `${t.name} has been reinstated`, "", "info");
+      return { disqualified: t.disqualified };
     },
   },
   deleteTeam: {

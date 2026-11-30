@@ -50,7 +50,8 @@ export interface Actions {
   importTeams(csv: string): Promise<{ credentials: Credential[]; errors: RowError[] }>;
   renameTeam(teamId: string, name: string): Promise<unknown>;
   addMember(teamId: string, displayName: string): Promise<Credential>;
-  resetPassword(userId: string): Promise<Credential>;
+  resetPassword(userId: string, password?: string): Promise<Credential>;
+  setDisqualified(teamId: string, disqualified: boolean): Promise<{ disqualified: boolean }>;
   removeMember(userId: string): Promise<unknown>;
   deleteTeam(teamId: string): Promise<unknown>;
 
@@ -104,6 +105,7 @@ export const ACTION_NAMES: (keyof Actions)[] = [
   "renameTeam",
   "addMember",
   "resetPassword",
+  "setDisqualified",
   "removeMember",
   "deleteTeam",
   "postNotification",

@@ -872,6 +872,13 @@ async function buildChallenge(db, raw, now, existing) {
     if (starter.length > 2e4) throw new UserError("Starter code is too long (max 20,000 characters).");
     python = { enabled: true, starter };
   }
+  let reward;
+  const rewardUrl = typeof raw.reward?.url === "string" ? raw.reward.url.trim() : "";
+  if (rewardUrl) {
+    if (rewardUrl.length > 500 || !/^https:\/\/[^\s"'<>]+$/i.test(rewardUrl)) throw new UserError("The reward link must be a full https:// address.");
+    const message = typeof raw.reward.message === "string" ? raw.reward.message.trim().slice(0, 300) : "";
+    reward = { message: message || "Take a break and enjoy this game!", url: rewardUrl };
+  }
   const flag = typeof raw.flag === "string" ? raw.flag.trim() : "";
   if (flag.length > 500) throw new UserError("Flag is too long.");
   let flagHash = existing?.flagHash ?? "";
@@ -903,6 +910,7 @@ async function buildChallenge(db, raw, now, existing) {
     releaseAt: existing ? existing.releaseAt : null,
     ...cues ? { cues } : {},
     ...python ? { python } : {},
+    ...reward ? { reward } : {},
     createdAt: existing?.createdAt ?? now
   };
 }
@@ -987,7 +995,7 @@ var METHODS = {
       if (value.length > 500) throw new UserError("That flag is far too long.");
       const info = () => attemptInfo(c, teamId, db.submissions);
       if (teamSolved(db, teamId, c.id)) {
-        return { correct: true, alreadySolved: true, points: 0, title: c.title, attemptsLeft: info().left };
+        return { correct: true, alreadySolved: true, points: 0, title: c.title, attemptsLeft: info().left, ...c.reward ? { reward: { ...c.reward } } : {} };
       }
       if (info().left === 0) throw new UserError("Out of attempts. An admin can grant more.");
       const recent = db.submissions.filter((s) => s.teamId === teamId && s.challengeId === c.id && s.at > now - MINUTE).length;
@@ -1004,7 +1012,7 @@ var METHODS = {
         correct,
         at: now
       });
-      return { correct, points: correct ? c.points : 0, title: c.title, attemptsLeft: info().left };
+      return { correct, points: correct ? c.points : 0, title: c.title, attemptsLeft: info().left, ...correct && c.reward ? { reward: { ...c.reward } } : {} };
     }
   },
   unlockHint: {
@@ -1637,6 +1645,7 @@ function buildView(db, viewerId, now, version = "0", sessionInvalid = false) {
       if (c.archivedAt) vc.archivedAt = c.archivedAt;
       if (c.cues) vc.cues = structuredClone(c.cues);
       if (c.python) vc.python = { ...c.python };
+      if (c.reward && (isAdmin || myTeam && db.submissions.some((s2) => s2.correct && s2.teamId === myTeam && s2.challengeId === c.id))) vc.reward = { ...c.reward };
       if (isAdmin) vc.hasFlag = !!c.flagHash;
       challenges.push(vc);
     }

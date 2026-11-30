@@ -160,6 +160,38 @@ export function BreachForm({ value, onChange, editing = false, idPrefix = "bf" }
         )}
       </div>
 
+      <div className="rounded-md border border-white/10 px-4 py-3">
+        <div className="text-sm font-semibold text-white">Reward after solving (optional)</div>
+        <p className="mt-1 text-xs text-steel/60">A link only teams that solve this challenge receive, such as a mini-game. It appears in the correct-flag pop-up and stays in the challenge afterwards.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="label" htmlFor={id("rw-url")}>
+              Link (https://)
+            </label>
+            <input
+              id={id("rw-url")}
+              className="input"
+              placeholder="https://…"
+              value={value.reward?.url ?? ""}
+              onChange={(e) => set("reward", { message: value.reward?.message ?? "", url: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor={id("rw-msg")}>
+              Message
+            </label>
+            <input
+              id={id("rw-msg")}
+              className="input"
+              maxLength={300}
+              placeholder="Take a break and enjoy this game!"
+              value={value.reward?.message ?? ""}
+              onChange={(e) => set("reward", { url: value.reward?.url ?? "", message: e.target.value })}
+            />
+          </div>
+        </div>
+      </div>
+
       <PopupOverrides value={value} onChange={onChange} idPrefix={idPrefix} />
     </div>
   );

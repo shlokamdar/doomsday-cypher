@@ -36,6 +36,9 @@ points, shared attempt limits, pop-ups for every flag moment, the Python workspa
   dust. The guess that leaves one attempt plays in amber ("ONE ATTEMPT LEFT"), the one that uses the
   last attempt in red ("LOCKDOWN"). The site plays no sounds. On the Pop-ups page Admin can lock an
   effect, and set the text, time on screen and an optional meme image for each moment (also per challenge).
+- Solve rewards (optional per challenge): a message and an https:// link (for example a mini-game)
+  that only teams who solved the challenge receive. The server leaves it out of everyone else's
+  view, so it can't be read early. It shows in the correct-flag pop-up and stays in the challenge.
 - Python workspace (optional per challenge): Python 3 runs in the player's browser (Pyodide,
   self-hosted in `public/pyodide/`) with numpy, pandas and the standard library. The challenge's
   own `files/…` links are ready to open by name. 30-second limit per run, Stop button. Code never

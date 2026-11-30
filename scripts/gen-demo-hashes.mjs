@@ -7,7 +7,7 @@
 // Demo passwords are read from DEMO_ADMIN_PASSWORD / DEMO_PLAYER_PASSWORD (defaults are the
 // documented demo passwords in the README).
 import { webcrypto as crypto } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const ITER = 150_000;
 const enc = new TextEncoder();
@@ -50,8 +50,17 @@ const USERS = [
 const ADMIN_PW = process.env.DEMO_ADMIN_PASSWORD || "command-demo-2026";
 const PLAYER_PW = process.env.DEMO_PLAYER_PASSWORD || "squad-demo-2026";
 
+// Real event challenges whose hash was set by hand: kept as they are, never regenerated.
+const KEEP = [];
 const flags = {};
 const flagHashes = {};
+{
+  const old = readFileSync(new URL("../src/core/demoHashes.ts", import.meta.url), "utf8");
+  for (const id of KEEP) {
+    const m = new RegExp(`"${id}": \\{\\s*"salt": "([^"]+)",\\s*"hash": "([^"]+)"`).exec(old);
+    if (m) flagHashes[id] = { salt: m[1], hash: m[2] };
+  }
+}
 for (const [id, cs] of CHALLENGES) {
   const flag = `IAMDOOM{${word()}_${word()}_${hex(3)}}`;
   flags[id] = flag;

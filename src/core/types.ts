@@ -77,6 +77,12 @@ export interface FileLink {
   url: string;
 }
 
+/** Shown to a team only after it solves the challenge: a short message and a link (e.g. a mini-game). */
+export interface Reward {
+  message: string;
+  url: string;
+}
+
 export interface Challenge {
   id: string;
   waveId: string | null;
@@ -102,6 +108,7 @@ export interface Challenge {
   /** Pop-up overrides for this challenge. Missing keys use the Pop-ups board defaults. */
   cues?: ChallengeCues;
   python?: PythonWorkspace;
+  reward?: Reward;
   createdAt: number;
 }
 
@@ -212,6 +219,8 @@ export interface ViewChallenge {
   status: ChallengeStatus;
   cues?: ChallengeCues;
   python?: PythonWorkspace;
+  /** Only for Admin and for teams that have solved the challenge. */
+  reward?: Reward;
   /** Admin only */
   hasFlag?: boolean;
 }
@@ -292,6 +301,8 @@ export interface ChallengeInput {
   files: FileLink[];
   cues?: ChallengeCues;
   python?: PythonWorkspace;
+  /** Empty url = no reward. */
+  reward?: Reward;
 }
 
 export type Release = { mode: "now" } | { mode: "schedule"; at: number } | { mode: "draft" };
@@ -310,4 +321,6 @@ export interface SubmitResult {
   points: number;
   title: string;
   attemptsLeft: number | null;
+  /** The challenge's reward, when the flag is correct. */
+  reward?: Reward;
 }

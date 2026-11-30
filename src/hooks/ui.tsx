@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { pickFx } from "../core/popups";
+import type { Reward } from "../core/types";
 
 /* ---------------- Toasts ---------------- */
 
@@ -31,6 +32,8 @@ export interface PopupOpts {
   seconds?: number;
   /** "random" (default) or one effect id. */
   fx?: string;
+  /** Correct flag only: the challenge's reward link, shown in the pop-up. */
+  reward?: Reward | null;
 }
 
 interface ConfirmOpts {
@@ -42,7 +45,7 @@ interface ConfirmOpts {
 
 export interface FxState {
   wrong: { n: number; mood: MemeMood; text: string; image: string | null; seconds: number; fx: string };
-  seal: { n: number; title: string; points: number; text: string; image: string | null; seconds: number; fx: string };
+  seal: { n: number; title: string; points: number; text: string; image: string | null; seconds: number; fx: string; reward: Reward | null };
 }
 
 const Ui = createContext<UiCtx | null>(null);
@@ -52,7 +55,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [dialog, setDialog] = useState<(ConfirmOpts & { resolve: (v: boolean) => void }) | null>(null);
   const [fx, setFx] = useState<FxState>({
     wrong: { n: 0, mood: "wrong", text: "", image: null, seconds: 3, fx: "aria" },
-    seal: { n: 0, title: "", points: 0, text: "", image: null, seconds: 4, fx: "thunder" },
+    seal: { n: 0, title: "", points: 0, text: "", image: null, seconds: 4, fx: "thunder", reward: null },
   });
   const idRef = useRef(0);
 
@@ -73,7 +76,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
   );
   const fireSeal = useCallback(
     (title: string, points: number, o: PopupOpts = {}) =>
-      setFx((f) => ({ ...f, seal: { n: f.seal.n + 1, title, points, text: o.text ?? "", image: o.image ?? null, seconds: o.seconds ?? 4, fx: pickFx("correct", o.fx, f.seal.fx) } })),
+      setFx((f) => ({ ...f, seal: { n: f.seal.n + 1, title, points, text: o.text ?? "", image: o.image ?? null, seconds: o.seconds ?? 4, fx: pickFx("correct", o.fx, f.seal.fx), reward: o.reward ?? null } })),
     [],
   );
 

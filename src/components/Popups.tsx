@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CUE_LABELS } from "../core/popups";
 import { useOnBump, usePrefersReducedMotion } from "../hooks/store";
 import { useUi, type MemeMood } from "../hooks/ui";
+import type { Reward } from "../core/types";
 
 /* ======================================================================================
  * Flag pop-ups. Every submission plays one superpower effect, picked at random (never the same
@@ -970,6 +971,29 @@ export function WrongFlagPopup() {
   );
 }
 
+/** The prize for solving: a message and a link that opens in a new tab. Clicks here don't close the pop-up. */
+function RewardCard({ reward, color, delay }: { reward: Reward; color: string; delay: number }) {
+  return (
+    <motion.div
+      className="mt-5 w-full max-w-md cursor-default rounded-lg border-2 bg-black/60 p-4 text-center"
+      style={{ borderColor: color, boxShadow: `0 0 30px ${color}55` }}
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay }}
+      onClick={(e) => e.stopPropagation()}
+      data-testid="reward-card"
+    >
+      <div className="font-mono text-[11px] uppercase tracking-[0.25em]" style={{ color }}>
+        Reward unlocked
+      </div>
+      <p className="mt-1 text-white">{reward.message}</p>
+      <a href={reward.url} target="_blank" rel="noopener noreferrer" className="btn-primary mt-3 inline-flex">
+        Play now ↗
+      </a>
+    </motion.div>
+  );
+}
+
 /** The screen-crack miss: the cracks cover the whole overlay (drawn by the frame); the stage only holds the flag. */
 function SmashSceneChipOnly({ color }: { color: string }) {
   return (
@@ -1007,13 +1031,14 @@ function correctScene(fx: string, color: string) {
 export function SealedPopup() {
   const { fx } = useUi();
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState({ n: 0, fx: "thunder", title: "", points: 0, text: "", image: null as string | null, seconds: 4 });
+  const [data, setData] = useState({ n: 0, fx: "thunder", title: "", points: 0, text: "", image: null as string | null, seconds: 4, reward: null as Reward | null });
   useOnBump(fx.seal.n, (n) => {
-    setData({ n, fx: CORRECT_FX[fx.seal.fx] ? fx.seal.fx : "thunder", title: fx.seal.title, points: fx.seal.points, text: fx.seal.text.trim(), image: fx.seal.image, seconds: fx.seal.seconds });
+    setData({ n, fx: CORRECT_FX[fx.seal.fx] ? fx.seal.fx : "thunder", title: fx.seal.title, points: fx.seal.points, text: fx.seal.text.trim(), image: fx.seal.image, seconds: fx.seal.seconds, reward: fx.seal.reward });
     setOpen(true);
   });
   const close = useMemo(() => () => setOpen(false), []);
-  useAutoClose(open, data.seconds, 900, close, fx.seal.n);
+  // With a reward link the pop-up stays until the player closes it, so there's time to click.
+  useAutoClose(open && !data.reward, data.seconds, 900, close, fx.seal.n);
   const meta = CORRECT_FX[data.fx];
   const big = data.text || meta.text;
   const T = data.fx === "blast" ? 0.95 : data.fx === "thunder" || data.fx === "smash" || data.fx === "arrow" ? 0.6 : 0.8;
@@ -1073,7 +1098,8 @@ export function SealedPopup() {
                   transition={{ delay: T + 0.6 }}
                 />
               )}
-              <p className="mt-3 text-[10px] uppercase tracking-[0.3em] text-white/40">tap to dismiss</p>
+              {data.reward && <RewardCard reward={data.reward} color={meta.accent} delay={T + 0.8} />}
+              <p className="mt-3 text-[10px] uppercase tracking-[0.3em] text-white/40">tap outside to dismiss</p>
             </div>
           </motion.div>
         )}

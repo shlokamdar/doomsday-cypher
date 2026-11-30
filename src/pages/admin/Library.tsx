@@ -76,6 +76,7 @@ export function Library() {
       files: c.files,
       cues: c.cues,
       python: c.python,
+      reward: c.reward,
     });
 
   return (

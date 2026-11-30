@@ -22,7 +22,11 @@ export interface LocalBackendOptions {
   now?: () => number;
   /** Listen to `storage` events / tick timers (browser only). */
   live?: boolean;
+  /** Seed challenges added after release: copied once into data saved before they existed. */
+  topUp?: string[];
 }
+
+const TOPUP_KEY = "doomsday.topups";
 
 /**
  * Runs the whole event in this browser. Data lives in localStorage, encrypted with AES-GCM
@@ -78,7 +82,10 @@ export class LocalBackend implements Backend {
     await this.load();
     if (!this.db) {
       this.db = migrate(await this.opts.seed());
+      this.markTopUps(this.opts.topUp ?? []);
       await this.persist();
+    } else if (this.opts.topUp?.length) {
+      await this.applyTopUps();
     }
     this.rebuild();
     if (this.opts.live && typeof window !== "undefined") {
@@ -106,6 +113,33 @@ export class LocalBackend implements Backend {
     } catch (e) {
       console.warn("Stored event data could not be decrypted; starting over.", e);
       this.db = null;
+    }
+  }
+
+  /** Adds each new seed challenge once. One that Admin later deletes stays deleted. */
+  private async applyTopUps() {
+    let done: string[] = [];
+    try {
+      done = JSON.parse(this.opts.storage.getItem(TOPUP_KEY) ?? "[]");
+    } catch {
+      done = [];
+    }
+    const todo = (this.opts.topUp ?? []).filter((id) => !done.includes(id));
+    if (!todo.length || !this.db) return;
+    const seed = migrate(await this.opts.seed());
+    for (const id of todo) {
+      const c = seed.challenges.find((x) => x.id === id);
+      if (c && !this.db.challenges.some((x) => x.id === id)) this.db.challenges.push(c);
+    }
+    this.markTopUps([...done, ...todo]);
+    await this.persist();
+  }
+
+  private markTopUps(ids: string[]) {
+    try {
+      this.opts.storage.setItem(TOPUP_KEY, JSON.stringify(ids));
+    } catch {
+      /* storage full: the top-up runs again next time, and skips what is already there */
     }
   }
 

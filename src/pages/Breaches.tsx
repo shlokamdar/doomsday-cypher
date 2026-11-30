@@ -250,7 +250,7 @@ function BreachModal({ challenge: c, onClose, solved }: { challenge: ViewChallen
     if (!r) return;
     setFlag("");
     if (r.alreadySolved) toast("info", "Your team already solved this challenge.");
-    else if (r.correct) fireSeal(r.title, r.points, popup("correct"));
+    else if (r.correct) fireSeal(r.title, r.points, { ...popup("correct"), reward: r.reward ?? null });
     else {
       // Which moment is it? attemptsLeft comes from the server's count after this guess.
       const mood: CueKey = r.attemptsLeft === 0 ? "outOfAttempts" : r.attemptsLeft === 1 ? "lastAttempt" : "wrong";
@@ -302,6 +302,16 @@ function BreachModal({ challenge: c, onClose, solved }: { challenge: ViewChallen
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {solved && c.reward && (
+        <div className="mt-5 rounded-md border border-reactor/50 bg-reactor/10 p-4" data-testid="reward-box">
+          <h3 className="label text-reactor">Reward unlocked</h3>
+          <p className="text-white">{c.reward.message}</p>
+          <a href={c.reward.url} target="_blank" rel="noopener noreferrer" className="btn-primary btn-sm mt-3 inline-flex">
+            Play now ↗
+          </a>
         </div>
       )}
 

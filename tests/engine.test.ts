@@ -615,3 +615,33 @@ describe("testing page (all-challenge-view)", () => {
     await expect(players[0].actions.testerChallenges("test-pass-1")).rejects.toThrow(/Wrong testing password/);
   });
 });
+
+describe("solve rewards", () => {
+  it("only teams that solved see the reward link, and the solve returns it", async () => {
+    const w = await startedEvent();
+    const flag = randomFlag();
+    const reward = { message: "Take a break!", url: "https://example.com/game" };
+    const { id } = await w.admin.actions.postSingle({ ...input({ flag }), reward }, { mode: "now" });
+    const a = await joinSquad(w, w.admin);
+    const b = await joinSquad(w, w.admin, "Bravo", ["Cy Three", "Di Four"]);
+    const seen = (p: typeof a.players[0]) => p.getView()!.challenges.find((c) => c.id === id)!.reward;
+    expect(seen(a.players[0])).toBeUndefined();
+    const wrong = await a.players[0].actions.submitFlag(id, "IAMDOOM{nope}");
+    expect(wrong.reward).toBeUndefined();
+    const r = await a.players[0].actions.submitFlag(id, flag);
+    expect(r.reward).toEqual(reward);
+    await a.players[1].refresh();
+    await b.players[0].refresh();
+    expect(seen(a.players[1])).toEqual(reward); // teammate
+    expect(seen(b.players[0])).toBeUndefined(); // other team
+    await w.admin.refresh();
+    expect(w.admin.getView()!.challenges.find((c) => c.id === id)!.reward).toEqual(reward);
+  });
+
+  it("rejects reward links that aren't https", async () => {
+    const w = await startedEvent();
+    for (const url of ["javascript:alert(1)", "http://example.com", "example.com"])
+      await expect(w.admin.actions.postSingle({ ...input({ flag: randomFlag() }), reward: { message: "", url } }, { mode: "now" })).rejects.toThrow(/https/);
+  });
+
+});

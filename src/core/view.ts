@@ -64,6 +64,8 @@ export function buildView(db: DB, viewerId: string | null, now: number, version 
       if (c.archivedAt) vc.archivedAt = c.archivedAt;
       if (c.cues) vc.cues = structuredClone(c.cues);
       if (c.python) vc.python = { ...c.python };
+      // The reward link is a prize: only Admin and teams that solved the challenge receive it.
+      if (c.reward && (isAdmin || (myTeam && db.submissions.some((s) => s.correct && s.teamId === myTeam && s.challengeId === c.id)))) vc.reward = { ...c.reward };
       if (isAdmin) vc.hasFlag = !!c.flagHash;
       challenges.push(vc);
     }

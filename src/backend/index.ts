@@ -19,5 +19,7 @@ export async function createBackend(): Promise<Backend> {
     codec: aesCodec(key),
     seed: () => demoDb(Date.now()),
     live: true,
+    // Real event challenges are never put in the public demo: its flag checker has no attempt limit.
+    topUp: [],
   });
 }

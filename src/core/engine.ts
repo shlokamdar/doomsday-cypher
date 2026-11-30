@@ -167,6 +167,13 @@ async function buildChallenge(db: DB, raw: any, now: number, existing?: Challeng
     if (starter.length > 20000) throw new UserError("Starter code is too long (max 20,000 characters).");
     python = { enabled: true, starter };
   }
+  let reward: Challenge["reward"];
+  const rewardUrl = typeof raw.reward?.url === "string" ? raw.reward.url.trim() : "";
+  if (rewardUrl) {
+    if (rewardUrl.length > 500 || !/^https:\/\/[^\s"'<>]+$/i.test(rewardUrl)) throw new UserError("The reward link must be a full https:// address.");
+    const message = typeof raw.reward.message === "string" ? raw.reward.message.trim().slice(0, 300) : "";
+    reward = { message: message || "Take a break and enjoy this game!", url: rewardUrl };
+  }
   const flag = typeof raw.flag === "string" ? raw.flag.trim() : "";
   if (flag.length > 500) throw new UserError("Flag is too long.");
   let flagHash = existing?.flagHash ?? "";
@@ -198,6 +205,7 @@ async function buildChallenge(db: DB, raw: any, now: number, existing?: Challeng
     releaseAt: existing ? existing.releaseAt : null,
     ...(cues ? { cues } : {}),
     ...(python ? { python } : {}),
+    ...(reward ? { reward } : {}),
     createdAt: existing?.createdAt ?? now,
   };
 }
@@ -293,7 +301,7 @@ export const METHODS: Record<string, MethodSpec> = {
       if (value.length > 500) throw new UserError("That flag is far too long.");
       const info = () => attemptInfo(c, teamId, db.submissions);
       if (teamSolved(db, teamId, c.id)) {
-        return { correct: true, alreadySolved: true, points: 0, title: c.title, attemptsLeft: info().left };
+        return { correct: true, alreadySolved: true, points: 0, title: c.title, attemptsLeft: info().left, ...(c.reward ? { reward: { ...c.reward } } : {}) };
       }
       if (info().left === 0) throw new UserError("Out of attempts. An admin can grant more.");
       const recent = db.submissions.filter((s) => s.teamId === teamId && s.challengeId === c.id && s.at > now - MINUTE).length;
@@ -310,7 +318,7 @@ export const METHODS: Record<string, MethodSpec> = {
         correct,
         at: now,
       });
-      return { correct, points: correct ? c.points : 0, title: c.title, attemptsLeft: info().left };
+      return { correct, points: correct ? c.points : 0, title: c.title, attemptsLeft: info().left, ...(correct && c.reward ? { reward: { ...c.reward } } : {}) };
     },
   },
   unlockHint: {

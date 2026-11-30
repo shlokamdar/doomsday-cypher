@@ -728,6 +728,7 @@ function migrate(input) {
   db.submissions = db.submissions ?? [];
   db.hintUnlocks = db.hintUnlocks ?? [];
   db.notifications = db.notifications ?? [];
+  delete db.tester;
   db.challengeTypes = db.challengeTypes?.length ? db.challengeTypes : DEFAULT_CHALLENGE_TYPES.map((t) => ({ ...t }));
   db.settings = { ...defaultSettings(), ...db.settings ?? {} };
   const board = defaultPopups();
@@ -933,20 +934,12 @@ function replaceDb(target, next) {
 function teamSolved(db, teamId, challengeId) {
   return db.submissions.some((s) => s.teamId === teamId && s.challengeId === challengeId && s.correct);
 }
-async function testerPasswordOk(db, password) {
-  if (!db.tester || typeof password !== "string" || !password) return false;
-  return safeEqual(await hashPassword(password, db.tester.passwordSalt), db.tester.passwordHash);
-}
-async function requireTester(db, actor, password) {
-  if (actor?.role === "admin") return;
-  if (!await testerPasswordOk(db, password)) throw new UserError("Wrong testing password.", 401);
-}
 var METHODS = {
   /* ---- auth ---- */
   login: {
     auth: "none",
     readonly: true,
-    async fn({ db }, teamId, usernameRaw, passwordRaw) {
+    async fn({ db, now }, teamId, usernameRaw, passwordRaw) {
       const username = typeof usernameRaw === "string" ? usernameRaw.trim().toLowerCase() : "";
       const password = typeof passwordRaw === "string" ? passwordRaw : "";
       const byId = teamId !== null && teamId !== void 0 && typeof usernameRaw === "string" ? db.users.find((u) => u.id === usernameRaw) : void 0;
@@ -956,11 +949,28 @@ var METHODS = {
         await hashPassword(password, newSalt());
         throw fail();
       }
+      if (user.lockedUntil && user.lockedUntil > now) {
+        const mins = Math.max(1, Math.ceil((user.lockedUntil - now) / MINUTE));
+        throw new UserError(`Too many wrong passwords. Try again in ${mins} minute${mins === 1 ? "" : "s"}${user.role === "player" ? ", or ask Admin to reset your password" : ""}.`, 429);
+      }
       const hash = await hashPassword(password, user.passwordSalt);
       const okPw = safeEqual(hash, user.passwordHash);
       const okRole = teamId === null || teamId === void 0 ? user.role === "admin" : user.role === "player" && user.teamId === teamId;
-      if (!okPw || !okRole) throw fail();
-      return { __session: user.id, mustChangePassword: user.mustChangePassword && db.settings.forcePasswordChange };
+      if (!okPw || !okRole) {
+        user.failedLogins = (user.failedLogins ?? 0) + 1;
+        if (user.failedLogins >= LOGIN_MAX_FAILS) {
+          user.failedLogins = 0;
+          user.lockedUntil = now + LOGIN_LOCK_MS;
+        }
+        return { __fail: fail() };
+      }
+      let __save = false;
+      if (user.failedLogins || user.lockedUntil) {
+        user.failedLogins = 0;
+        user.lockedUntil = null;
+        __save = true;
+      }
+      return { __save, __session: user.id, mustChangePassword: user.mustChangePassword && db.settings.forcePasswordChange };
     }
   },
   changePassword: {
@@ -1223,60 +1233,6 @@ var METHODS = {
    * release | schedule (needs `at`) | unpublish | archive | restore | delete.
    * Archived challenges are skipped by release/schedule/unpublish. A bulk release sends one announcement.
    */
-  /* ---- Testing page (/all-challenge-view): Admin, or anyone with the testing password ---- */
-  testerChallenges: {
-    auth: "none",
-    readonly: true,
-    async fn({ db, actor, now }, password) {
-      await requireTester(db, actor, password);
-      const solved = (id) => new Set(db.submissions.filter((s) => s.challengeId === id && s.correct).map((s) => s.teamId)).size;
-      return db.challenges.map((c) => ({
-        id: c.id,
-        title: c.title,
-        theme: c.theme,
-        points: c.points,
-        status: challengeStatus(c, now),
-        description: c.description,
-        hints: c.hints.map((h) => ({ ...h })),
-        files: c.files.map((f) => ({ ...f })),
-        maxAttempts: c.maxAttempts,
-        caseSensitive: c.caseSensitive,
-        waveNumber: db.waves.find((w) => w.id === c.waveId)?.number ?? null,
-        releaseAt: c.releaseAt,
-        archivedAt: c.archivedAt ?? null,
-        solves: solved(c.id)
-      }));
-    }
-  },
-  /** Checks a flag without recording anything (no submission, no points, no attempts, no rate limit). */
-  testerCheckFlag: {
-    auth: "none",
-    readonly: true,
-    async fn({ db, actor }, password, challengeId, valueRaw) {
-      await requireTester(db, actor, password);
-      const c = findChallenge(db, challengeId);
-      const value = typeof valueRaw === "string" ? valueRaw.trim() : "";
-      if (!value) throw new UserError("Enter a flag.");
-      if (value.length > 500) throw new UserError("That flag is far too long.");
-      return { correct: safeEqual(await hashFlag(value, c.caseSensitive, c.flagSalt), c.flagHash) };
-    }
-  },
-  /** Sets the testing-page password ("" turns the page off for everyone except Admin). */
-  setTesterPassword: {
-    auth: "admin",
-    async fn({ db }, password) {
-      const pw = typeof password === "string" ? password : "";
-      if (!pw) {
-        db.tester = null;
-        return { enabled: false };
-      }
-      if (pw.length < 6) throw new UserError("Use at least 6 characters.");
-      if (pw.length > 200) throw new UserError("That password is too long.");
-      const salt = newSalt();
-      db.tester = { passwordSalt: salt, passwordHash: await hashPassword(pw, salt) };
-      return { enabled: true };
-    }
-  },
   bulkChallenges: {
     auth: "admin",
     fn({ db, now }, actionRaw, idsRaw, atRaw) {
@@ -1396,6 +1352,8 @@ var METHODS = {
       u.passwordSalt = newSalt();
       u.passwordHash = await hashPassword(password, u.passwordSalt);
       u.mustChangePassword = true;
+      u.failedLogins = 0;
+      u.lockedUntil = null;
       const team = db.teams.find((t) => t.id === u.teamId);
       return { userId: u.id, teamName: team?.name ?? "Admin", displayName: u.displayName, username: u.username, password };
     }
@@ -1569,6 +1527,8 @@ var METHODS = {
   }
 };
 var METHOD_NAMES = Object.keys(METHODS);
+var LOGIN_MAX_FAILS = 5;
+var LOGIN_LOCK_MS = 15 * 60 * 1e3;
 async function dispatch(db, actorId, method, args, now) {
   if (typeof method !== "string" || !Object.prototype.hasOwnProperty.call(METHODS, method)) {
     throw new UserError("Unknown action.", 400);
@@ -1584,14 +1544,21 @@ async function dispatch(db, actorId, method, args, now) {
     if (actor.mustChangePassword && db.settings.forcePasswordChange && method !== "changePassword") throw new UserError("Change your password first.", 403);
   }
   const raw = await spec.fn({ db, actor, now }, ...args);
+  if (raw && typeof raw === "object" && "__fail" in raw) return { result: void 0, mutated: true, error: raw.__fail };
   let result = raw;
   let session;
-  if (raw && typeof raw === "object" && "__session" in raw) {
-    const { __session, ...rest } = raw;
+  let save = false;
+  if (raw && typeof raw === "object" && "__save" in raw) {
+    const { __save, ...rest } = raw;
+    save = !!__save;
+    result = rest;
+  }
+  if (result && typeof result === "object" && "__session" in result) {
+    const { __session, ...rest } = result;
     session = __session;
     result = rest;
   }
-  return { result: result ?? { ok: true }, mutated: !spec.readonly, session };
+  return { result: result ?? { ok: true }, mutated: !spec.readonly || save, session };
 }
 
 // src/core/view.ts
@@ -1686,7 +1653,6 @@ function buildView(db, viewerId, now, version = "0", sessionInvalid = false) {
     popups: structuredClone(db.popups)
   };
   if (sessionInvalid) view.sessionInvalid = true;
-  if (isAdmin) view.testerEnabled = !!db.tester;
   if (isAdmin) view.users = db.users.map((u) => publicUser(u, true));
   return view;
 }
@@ -1976,11 +1942,10 @@ async function handleFile(req, deps) {
     const now = (deps.now ?? Date.now)();
     const { db } = await load(deps, now);
     const userId = await verifyToken(deps.secret, bearer(req), db, now);
-    const tester = await testerPasswordOk(db, req.headers["x-tester-password"]);
-    if (!userId && !tester) return json(401, { error: "Please log in to download challenge files." });
-    const user = userId ? db.users.find((u) => u.id === userId) : void 0;
+    if (!userId) return json(401, { error: "Please log in to download challenge files." });
+    const user = db.users.find((u) => u.id === userId);
     const url = `/api/file?id=${id}`;
-    const allowed = tester || user?.role === "admin" || !!userId && buildView(db, userId, now).challenges.some((c) => c.files.some((f2) => f2.url === url));
+    const allowed = user?.role === "admin" || buildView(db, userId, now).challenges.some((c) => c.files.some((f2) => f2.url === url));
     if (!allowed) return notFound;
     const raw = await deps.store.getBlob(fileKey(id));
     if (!raw) return notFound;
@@ -2054,6 +2019,7 @@ async function handleRpc(req, deps, internal = false) {
         const ok = await deps.store.cas(version, JSON.stringify(db), formatMeta(next, upcomingTimes(db, now)));
         if (!ok) continue;
       }
+      if (res.error) throw res.error;
       const out = {
         result: method === "exportBackup" ? res.result : scrub(res.result)
       };

@@ -60,6 +60,7 @@ export function migrate(input: any): DB {
   db.submissions = db.submissions ?? [];
   db.hintUnlocks = db.hintUnlocks ?? [];
   db.notifications = db.notifications ?? [];
+  delete db.tester; // the old testing page's password, no longer used
   db.challengeTypes = db.challengeTypes?.length ? db.challengeTypes : DEFAULT_CHALLENGE_TYPES.map((t) => ({ ...t }));
   db.settings = { ...defaultSettings(), ...(db.settings ?? {}) };
   const board = defaultPopups();

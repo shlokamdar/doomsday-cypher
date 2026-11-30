@@ -144,7 +144,7 @@ function SquadCard({ t, onCreds }: { t: ViewTeam; onCreds: (c: Credential[]) => 
               await run(() => actions.deleteTeam(t.id), "Team deleted.");
           }}
         >
-          <Icon.Trash />
+          <Icon.Trash /> Delete team
         </button>
       </div>
       <ul className="mt-3 grid gap-1.5">

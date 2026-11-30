@@ -5,6 +5,15 @@ import { useBackend } from "../hooks/store";
 import { useRun } from "../hooks/ui";
 
 export function ChangePasswordPage({ forced = false }: { forced?: boolean }) {
+  return (
+    <Page className="max-w-lg">
+      <PasswordForm forced={forced} />
+    </Page>
+  );
+}
+
+/** Change your own password. Always asks for the current one first. */
+export function PasswordForm({ forced = false, inAdmin = false }: { forced?: boolean; inAdmin?: boolean }) {
   const { actions, view } = useBackend();
   const [oldPw, setOld] = useState("");
   const [pw, setPw] = useState("");
@@ -17,13 +26,17 @@ export function ChangePasswordPage({ forced = false }: { forced?: boolean }) {
     e.preventDefault();
     if (pw !== pw2) return;
     const ok = await run(() => actions.changePassword(oldPw, pw), "Password changed.");
-    if (ok !== undefined) navigate(view.me?.role === "admin" ? "/admin" : "/challenges");
+    if (ok === undefined) return;
+    setOld("");
+    setPw("");
+    setPw2("");
+    if (!inAdmin) navigate(view.me?.role === "admin" ? "/admin" : "/challenges");
   };
 
   return (
-    <Page className="max-w-lg">
-      <form onSubmit={submit} className="plate p-6">
-        <h1 className="h-display text-4xl">{forced ? "Set your own password" : "Change password"}</h1>
+      <form onSubmit={submit} className="plate p-6" data-testid="password-form">
+        {!inAdmin && <h1 className="h-display text-4xl">{forced ? "Set your own password" : "Change password"}</h1>}
+        {inAdmin && <p className="text-steel/80">Enter your current password, then the new one twice. Other admin sessions stay signed in until they next log in.</p>}
         {forced && <p className="mt-1 text-steel/80">You signed in with a temporary password. Choose a new one (8+ characters) to continue.</p>}
         <div className="mt-5 grid gap-4">
           <div>
@@ -50,6 +63,5 @@ export function ChangePasswordPage({ forced = false }: { forced?: boolean }) {
           Save password
         </button>
       </form>
-    </Page>
   );
 }

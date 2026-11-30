@@ -321,19 +321,14 @@ describe("server: private challenge files", () => {
   });
 });
 
-describe("server: testing page files", () => {
-  it("the testing password unlocks any challenge file via header", async () => {
+describe("login lockout on the server", () => {
+  it("counts wrong passwords across requests and locks the account", async () => {
     const s = server();
-    const admin = await demoAdmin(s);
-    const id = "testerfile0001ab";
-    await s.store.putBlob(fileKey(id), JSON.stringify({ name: "d.txt", type: "text/plain", b64: Buffer.from("hi").toString("base64") }));
-    await admin.actions.postSingle(input({ files: [{ name: "d.txt", url: `/api/file?id=${id}` }] }), { mode: "draft" });
-    const get = (headers: Record<string, string>) => handleFile({ method: "GET", url: `/api/file?id=${id}`, headers }, s.deps);
-    expect((await get({ "x-tester-password": "whatever1" })).status).toBe(401); // no password set yet
-    await admin.actions.setTesterPassword("tester-secret");
-    expect((await get({ "x-tester-password": "wrong-one" })).status).toBe(401);
-    const ok = await get({ "x-tester-password": "tester-secret" });
-    expect(ok.status).toBe(200);
-    expect(Buffer.from(ok.body!, "base64").toString()).toBe("hi");
+    const c = await s.client();
+    for (let i = 0; i < 5; i++) await expect(c.actions.login(null, "admin", "not-the-password")).rejects.toThrow(/Wrong team, name or password/);
+    await expect(c.actions.login(null, "admin", DEMO_ADMIN_PW)).rejects.toThrow(/Too many wrong passwords/);
+    s.clock.t += 16 * MINUTE;
+    await c.actions.login(null, "admin", DEMO_ADMIN_PW);
+    expect(c.getView()!.me?.role).toBe("admin");
   });
 });

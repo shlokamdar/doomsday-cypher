@@ -10,6 +10,7 @@ import { PopupsBoard } from "./PopupsBoard";
 import { Teams } from "./Squads";
 import { Submissions } from "./Submissions";
 import { AdminTransmissions } from "./Transmissions";
+import { PasswordForm } from "../ChangePassword";
 
 const NAV = [
   { to: "/admin", label: "Dashboard", icon: Icon.Grid, end: true },
@@ -21,7 +22,7 @@ const NAV = [
   { to: "/admin/popups", label: "Pop-ups", icon: Icon.Bolt },
   { to: "/admin/submissions", label: "Submissions", icon: Icon.List },
   { to: "/admin/settings", label: "Settings", icon: Icon.Gear },
-  { to: "/all-challenge-view", label: "Test all challenges", icon: Icon.Check },
+  { to: "/admin/password", label: "My password", icon: Icon.Lock },
 ];
 
 export default function CommandApp() {
@@ -63,6 +64,15 @@ export default function CommandApp() {
           <Route path="popups" element={<PopupsBoard />} />
           <Route path="submissions" element={<Submissions />} />
           <Route path="settings" element={<AdminSettings />} />
+          <Route
+            path="password"
+            element={
+              <div className="max-w-lg">
+                <AdminTitle sub="Change the admin password. You need the current one.">My password</AdminTitle>
+                <PasswordForm inAdmin />
+              </div>
+            }
+          />
         </Routes>
       </main>
     </div>

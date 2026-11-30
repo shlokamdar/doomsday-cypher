@@ -67,6 +67,9 @@ points, shared attempt limits, pop-ups for every flag moment, the Python workspa
 - Transmissions, filterable submission log (wrong guesses included; wrong answers typed by more
   than one team are marked "Shared answer"), settings (event, 4 editable difficulty levels,
   scoreboard show/hide/freeze, backup export/import, start fresh, load demo).
+- My password: Admin changes their own password from the portal (asks for the current one first).
+- Login lockout: 5 wrong passwords in a row lock that account for 15 minutes (even the right password
+  is refused meanwhile). A good login resets the count; Admin resetting a member's password unlocks them.
 - Start fresh clears teams, challenges, submissions and announcements but keeps your admin login
   (same password), the settings, difficulty levels and the pop-ups.
 

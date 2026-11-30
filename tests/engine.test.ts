@@ -575,47 +575,6 @@ describe("bulk challenge actions", () => {
     await expect(players[0].actions.bulkChallenges("delete", [id])).rejects.toThrow(/Admin only/);
   });
 });
-
-describe("testing page (all-challenge-view)", () => {
-  it("lists every challenge for Admin or the testing password, and checks flags without recording", async () => {
-    const w = await startedEvent();
-    const flag = randomFlag();
-    const live = await w.admin.actions.postSingle(input({ flag, title: "Live one", hints: [{ text: "secret hint", cost: 10 }] }), { mode: "now" });
-    await w.admin.actions.postSingle(input({ title: "Draft one" }), { mode: "draft" });
-    const arch = await w.admin.actions.postSingle(input({ title: "Archived one" }), { mode: "now" });
-    await w.admin.actions.archiveChallenge(arch.id);
-
-    // Admin: no password needed, sees all statuses and full hint text, never the flag
-    const all = await w.admin.actions.testerChallenges("");
-    expect(all.map((c) => c.status).sort()).toEqual(["archived", "draft", "live"]);
-    expect(all.find((c) => c.id === live.id)!.hints[0].text).toBe("secret hint");
-    expect(JSON.stringify(all)).not.toMatch(/flagHash|flagSalt|IAMDOOM\{/);
-
-    // A player without the password is refused (page is off until Admin sets one)
-    const { players } = await joinSquad(w, w.admin);
-    await expect(players[0].actions.testerChallenges("anything")).rejects.toThrow(/Wrong testing password/);
-    await w.admin.actions.setTesterPassword("test-pass-1");
-    await expect(players[0].actions.testerChallenges("nope-nope")).rejects.toThrow(/Wrong testing password/);
-    expect((await players[0].actions.testerChallenges("test-pass-1")).length).toBe(3);
-
-    // flag check: right/wrong, and nothing is recorded
-    const subsBefore = w.admin.getView()!.submissions.length;
-    expect(await players[0].actions.testerCheckFlag("test-pass-1", live.id, flag.toUpperCase())).toEqual({ correct: true });
-    expect(await players[0].actions.testerCheckFlag("test-pass-1", live.id, "IAMDOOM{nope}")).toEqual({ correct: false });
-    await w.admin.refresh();
-    expect(w.admin.getView()!.submissions.length).toBe(subsBefore);
-    expect(w.admin.getView()!.solves).toHaveLength(0);
-
-    // the password hash never reaches players; Admin only learns that one is set
-    await players[0].refresh();
-    expect(JSON.stringify(players[0].getView())).not.toMatch(/tester|passwordSalt/);
-    expect(w.admin.getView()!.testerEnabled).toBe(true);
-    await expect(players[0].actions.setTesterPassword("hijack-123")).rejects.toThrow(/Admin only/);
-    await w.admin.actions.setTesterPassword("");
-    await expect(players[0].actions.testerChallenges("test-pass-1")).rejects.toThrow(/Wrong testing password/);
-  });
-});
-
 describe("solve rewards", () => {
   it("only teams that solved see the reward link, and the solve returns it", async () => {
     const w = await startedEvent();
@@ -644,4 +603,35 @@ describe("solve rewards", () => {
       await expect(w.admin.actions.postSingle({ ...input({ flag: randomFlag() }), reward: { message: "", url } }, { mode: "now" })).rejects.toThrow(/https/);
   });
 
+});
+
+describe("login lockout", () => {
+  it("locks an account after 5 wrong passwords, even for the right one, then unlocks after 15 minutes", async () => {
+    const w = await adminWorld();
+    const b = await w.backend();
+    for (let i = 0; i < 4; i++) await expect(b.actions.login(null, "admin", "wrong-guess")).rejects.toThrow(/Wrong team, name or password/);
+    await expect(b.actions.login(null, "admin", "wrong-guess")).rejects.toThrow(/Wrong team, name or password/);
+    await expect(b.actions.login(null, "admin", ADMIN_PW2)).rejects.toThrow(/Too many wrong passwords. Try again in 15 minutes/);
+    w.clock.t += 15 * MINUTE + 1;
+    await b.actions.login(null, "admin", ADMIN_PW2);
+    expect(b.getView()!.me?.role).toBe("admin");
+  });
+
+  it("a good login resets the count, and Admin's password reset unlocks a player", async () => {
+    const w = await startedEvent();
+    const { teamId, credentials } = await w.admin.actions.createTeam("Gamma", ["Eve Five"]);
+    const p = await w.backend();
+    for (let i = 0; i < 4; i++) await expect(p.actions.login(teamId, credentials[0].userId, "nope-nope")).rejects.toThrow();
+    await p.actions.login(teamId, credentials[0].userId, credentials[0].password); // resets to 0
+    await p.logout();
+    for (let i = 0; i < 4; i++) await expect(p.actions.login(teamId, credentials[0].userId, "nope-nope")).rejects.toThrow(/Wrong team/);
+    await expect(p.actions.login(teamId, credentials[0].userId, "nope-nope")).rejects.toThrow(/Wrong team/);
+    await expect(p.actions.login(teamId, credentials[0].userId, credentials[0].password)).rejects.toThrow(/ask Admin to reset/);
+    const fresh = await w.admin.actions.resetPassword(credentials[0].userId);
+    await p.actions.login(teamId, credentials[0].userId, fresh.password);
+    expect(p.getView()!.me?.displayName).toBe("Eve Five");
+    // the counters never reach anyone's view
+    await w.admin.refresh();
+    expect(JSON.stringify(w.admin.getView())).not.toMatch(/failedLogins|lockedUntil/);
+  });
 });

@@ -1,7 +1,7 @@
 import { hashFlag, hashPassword, newId, newSalt, safeEqual, tempPassword } from "./crypto";
 import { parseSquadCsv, type RowError } from "./csv";
 import { UserError } from "./errors";
-import { attemptInfo, challengeStatus, clockName, clockPhase, MINUTE } from "./logic";
+import { attemptInfo, clockName, clockPhase, MINUTE } from "./logic";
 import { validateBackup } from "./migrate";
 import { DATA_VERSION, demoDb, emptyDb } from "./seed";
 import { checkCue, checkCues, CUE_KEYS, defaultPopups, isMediaId } from "./popups";
@@ -232,17 +232,6 @@ function teamSolved(db: DB, teamId: string, challengeId: string) {
   return db.submissions.some((s) => s.teamId === teamId && s.challengeId === challengeId && s.correct);
 }
 
-/** True when `password` matches the testing-page password. */
-export async function testerPasswordOk(db: DB, password: unknown): Promise<boolean> {
-  if (!db.tester || typeof password !== "string" || !password) return false;
-  return safeEqual(await hashPassword(password, db.tester.passwordSalt), db.tester.passwordHash);
-}
-
-async function requireTester(db: DB, actor: User | null, password: unknown) {
-  if (actor?.role === "admin") return;
-  if (!(await testerPasswordOk(db, password))) throw new UserError("Wrong testing password.", 401);
-}
-
 /* ---------------- methods (the RPC whitelist) ---------------- */
 
 export const METHODS: Record<string, MethodSpec> = {
@@ -250,7 +239,7 @@ export const METHODS: Record<string, MethodSpec> = {
   login: {
     auth: "none",
     readonly: true,
-    async fn({ db }, teamId: unknown, usernameRaw: unknown, passwordRaw: unknown) {
+    async fn({ db, now }, teamId: unknown, usernameRaw: unknown, passwordRaw: unknown) {
       const username = typeof usernameRaw === "string" ? usernameRaw.trim().toLowerCase() : "";
       const password = typeof passwordRaw === "string" ? passwordRaw : "";
       // Members pick their own name on the login page, which sends their id; Admin types a username.
@@ -261,11 +250,29 @@ export const METHODS: Record<string, MethodSpec> = {
         await hashPassword(password, newSalt()); // keep timing similar
         throw fail();
       }
+      if (user.lockedUntil && user.lockedUntil > now) {
+        const mins = Math.max(1, Math.ceil((user.lockedUntil - now) / MINUTE));
+        throw new UserError(`Too many wrong passwords. Try again in ${mins} minute${mins === 1 ? "" : "s"}${user.role === "player" ? ", or ask Admin to reset your password" : ""}.`, 429);
+      }
       const hash = await hashPassword(password, user.passwordSalt);
       const okPw = safeEqual(hash, user.passwordHash);
       const okRole = teamId === null || teamId === undefined ? user.role === "admin" : user.role === "player" && user.teamId === teamId;
-      if (!okPw || !okRole) throw fail();
-      return { __session: user.id, mustChangePassword: user.mustChangePassword && db.settings.forcePasswordChange };
+      if (!okPw || !okRole) {
+        // Count the miss and save it even though the login fails, so guessing can't go on forever.
+        user.failedLogins = (user.failedLogins ?? 0) + 1;
+        if (user.failedLogins >= LOGIN_MAX_FAILS) {
+          user.failedLogins = 0;
+          user.lockedUntil = now + LOGIN_LOCK_MS;
+        }
+        return { __fail: fail() };
+      }
+      let __save = false;
+      if (user.failedLogins || user.lockedUntil) {
+        user.failedLogins = 0;
+        user.lockedUntil = null;
+        __save = true;
+      }
+      return { __save, __session: user.id, mustChangePassword: user.mustChangePassword && db.settings.forcePasswordChange };
     },
   },
   changePassword: {
@@ -532,60 +539,6 @@ export const METHODS: Record<string, MethodSpec> = {
    * release | schedule (needs `at`) | unpublish | archive | restore | delete.
    * Archived challenges are skipped by release/schedule/unpublish. A bulk release sends one announcement.
    */
-  /* ---- Testing page (/all-challenge-view): Admin, or anyone with the testing password ---- */
-  testerChallenges: {
-    auth: "none",
-    readonly: true,
-    async fn({ db, actor, now }, password: unknown) {
-      await requireTester(db, actor, password);
-      const solved = (id: string) => new Set(db.submissions.filter((s) => s.challengeId === id && s.correct).map((s) => s.teamId)).size;
-      return db.challenges.map((c) => ({
-        id: c.id,
-        title: c.title,
-        theme: c.theme,
-        points: c.points,
-        status: challengeStatus(c, now),
-        description: c.description,
-        hints: c.hints.map((h) => ({ ...h })),
-        files: c.files.map((f) => ({ ...f })),
-        maxAttempts: c.maxAttempts,
-        caseSensitive: c.caseSensitive,
-        waveNumber: db.waves.find((w) => w.id === c.waveId)?.number ?? null,
-        releaseAt: c.releaseAt,
-        archivedAt: c.archivedAt ?? null,
-        solves: solved(c.id),
-      }));
-    },
-  },
-  /** Checks a flag without recording anything (no submission, no points, no attempts, no rate limit). */
-  testerCheckFlag: {
-    auth: "none",
-    readonly: true,
-    async fn({ db, actor }, password: unknown, challengeId: unknown, valueRaw: unknown) {
-      await requireTester(db, actor, password);
-      const c = findChallenge(db, challengeId);
-      const value = typeof valueRaw === "string" ? valueRaw.trim() : "";
-      if (!value) throw new UserError("Enter a flag.");
-      if (value.length > 500) throw new UserError("That flag is far too long.");
-      return { correct: safeEqual(await hashFlag(value, c.caseSensitive, c.flagSalt), c.flagHash) };
-    },
-  },
-  /** Sets the testing-page password ("" turns the page off for everyone except Admin). */
-  setTesterPassword: {
-    auth: "admin",
-    async fn({ db }, password: unknown) {
-      const pw = typeof password === "string" ? password : "";
-      if (!pw) {
-        db.tester = null;
-        return { enabled: false };
-      }
-      if (pw.length < 6) throw new UserError("Use at least 6 characters.");
-      if (pw.length > 200) throw new UserError("That password is too long.");
-      const salt = newSalt();
-      db.tester = { passwordSalt: salt, passwordHash: await hashPassword(pw, salt) };
-      return { enabled: true };
-    },
-  },
   bulkChallenges: {
     auth: "admin",
     fn({ db, now }, actionRaw: unknown, idsRaw: unknown, atRaw: unknown) {
@@ -706,6 +659,8 @@ export const METHODS: Record<string, MethodSpec> = {
       u.passwordSalt = newSalt();
       u.passwordHash = await hashPassword(password, u.passwordSalt);
       u.mustChangePassword = true;
+      u.failedLogins = 0;
+      u.lockedUntil = null; // a reset also unlocks the account
       const team = db.teams.find((t) => t.id === u.teamId);
       return { userId: u.id, teamName: team?.name ?? "Admin", displayName: u.displayName, username: u.username, password };
     },
@@ -889,7 +844,13 @@ export interface DispatchResult {
   result: any;
   mutated: boolean;
   session?: string;
+  /** Save the data, then report this error (e.g. a failed login that was counted). */
+  error?: UserError;
 }
+
+/** Wrong passwords in a row before an account is locked, and for how long. */
+export const LOGIN_MAX_FAILS = 5;
+export const LOGIN_LOCK_MS = 15 * 60 * 1000;
 
 /** Runs one whitelisted action as `actorId`. Mutates `db` in place. */
 export async function dispatch(db: DB, actorId: string | null, method: string, args: unknown[], now: number): Promise<DispatchResult> {
@@ -907,12 +868,19 @@ export async function dispatch(db: DB, actorId: string | null, method: string, a
     if (actor.mustChangePassword && db.settings.forcePasswordChange && method !== "changePassword") throw new UserError("Change your password first.", 403);
   }
   const raw = await spec.fn({ db, actor, now }, ...args);
+  if (raw && typeof raw === "object" && "__fail" in raw) return { result: undefined, mutated: true, error: (raw as { __fail: UserError }).__fail };
   let result = raw;
   let session: string | undefined;
-  if (raw && typeof raw === "object" && "__session" in raw) {
-    const { __session, ...rest } = raw as { __session: string };
+  let save = false;
+  if (raw && typeof raw === "object" && "__save" in raw) {
+    const { __save, ...rest } = raw as { __save: boolean };
+    save = !!__save;
+    result = rest;
+  }
+  if (result && typeof result === "object" && "__session" in result) {
+    const { __session, ...rest } = result as { __session: string };
     session = __session;
     result = rest;
   }
-  return { result: result ?? { ok: true }, mutated: !spec.readonly, session };
+  return { result: result ?? { ok: true }, mutated: !spec.readonly || save, session };
 }

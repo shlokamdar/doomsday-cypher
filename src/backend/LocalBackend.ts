@@ -185,6 +185,7 @@ export class LocalBackend implements Backend {
         this.db = copy;
         await this.persist();
       }
+      if (res.error) throw res.error;
       if (res.session) this.setSession(res.session);
       this.rebuild(true);
       return method === "exportBackup" ? res.result : scrub(res.result);

@@ -12,6 +12,7 @@ import { BreachesPage } from "./pages/Breaches";
 import { ChangePasswordPage } from "./pages/ChangePassword";
 import { FaqPage } from "./pages/Faq";
 import { HomePage } from "./pages/Home";
+import { LiveScreenPage } from "./pages/LiveScreen";
 import { LoginPage } from "./pages/Login";
 import { TransmissionsPage } from "./pages/Transmissions";
 import { WarTablePage } from "./pages/WarTable";
@@ -70,6 +71,19 @@ function Shell() {
   const { view, online } = useBackend();
   const loc = useLocation();
   const mustChange = !!view.me?.mustChangePassword;
+  // The big screen for a projector: just the timer and the scoreboard, no site header or footer.
+  if (loc.pathname === "/live" && !mustChange) {
+    return (
+      <>
+        {!online && (
+          <div className="fixed inset-x-0 top-0 z-50 bg-breach/90 px-4 py-1.5 text-center text-sm text-white" role="status">
+            Connection lost. Retrying…
+          </div>
+        )}
+        <LiveScreenPage />
+      </>
+    );
+  }
   return (
     <div className="flex min-h-screen flex-col">
       <Header />

@@ -13,7 +13,7 @@ export function defaultSettings(): Settings {
     tagline: "Seal the breach. Save every world.",
     startsAt: null,
     endsAt: null,
-    durationMinutes: 180,
+    durationMinutes: 120,
     teamSize: 5,
     scoreboardVisible: true,
     freezeAt: null,

@@ -40,11 +40,11 @@ export function AdminSettings() {
               min={10}
               className="input disabled:opacity-40"
               disabled={unlimited}
-              value={unlimited ? 180 : ev.durationMinutes}
+              value={unlimited ? 120 : ev.durationMinutes}
               onChange={(e) => setEv({ ...ev, durationMinutes: Number(e.target.value) })}
             />
             <label className="mt-1.5 flex items-center gap-2 text-sm text-steel">
-              <input type="checkbox" className="h-4 w-4 accent-reactor" checked={unlimited} onChange={(e) => setEv({ ...ev, durationMinutes: e.target.checked ? 0 : 180 })} />
+              <input type="checkbox" className="h-4 w-4 accent-reactor" checked={unlimited} onChange={(e) => setEv({ ...ev, durationMinutes: e.target.checked ? 0 : 120 })} />
               No time limit (runs until you press End now)
             </label>
           </Field>

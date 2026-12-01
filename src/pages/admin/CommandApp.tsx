@@ -51,6 +51,16 @@ export default function CommandApp() {
               {n.label}
             </NavLink>
           ))}
+          <a
+            href="#/live"
+            target="_blank"
+            rel="noopener"
+            className="flex shrink-0 items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-gold/90 transition hover:bg-white/5 hover:text-gold"
+            title="Timer and live scoreboard for a projector. Opens in a new tab."
+          >
+            <Icon.Grid size={17} />
+            Live screen ↗
+          </a>
         </nav>
       </aside>
       <main className="min-w-0 px-4 py-6 sm:px-6">

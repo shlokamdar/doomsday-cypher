@@ -247,17 +247,17 @@ describe("attempts and hints", () => {
 });
 
 describe("clock, squads, notifications, backups", () => {
-  it("runs a 3-hour Doomsday Clock with +10 minutes, end and reset", async () => {
+  it("runs a 2-hour Doomsday Clock with +10 minutes, end and reset", async () => {
     const w = await adminWorld();
     let s = w.admin.getView()!.settings;
-    expect(remainingMs(s, w.clock.t)).toBe(180 * MINUTE);
+    expect(remainingMs(s, w.clock.t)).toBe(120 * MINUTE);
     await w.admin.actions.clockStart();
     s = w.admin.getView()!.settings;
-    expect(s.endsAt! - s.startsAt!).toBe(180 * MINUTE);
+    expect(s.endsAt! - s.startsAt!).toBe(120 * MINUTE);
     w.clock.t += 60 * MINUTE;
-    expect(remainingMs(w.admin.getView()!.settings, w.clock.t)).toBe(120 * MINUTE);
+    expect(remainingMs(w.admin.getView()!.settings, w.clock.t)).toBe(60 * MINUTE);
     await w.admin.actions.clockAddMinutes(10);
-    expect(remainingMs(w.admin.getView()!.settings, w.clock.t)).toBe(130 * MINUTE);
+    expect(remainingMs(w.admin.getView()!.settings, w.clock.t)).toBe(70 * MINUTE);
     await w.admin.actions.clockEnd();
     expect(remainingMs(w.admin.getView()!.settings, w.clock.t)).toBe(0);
     await w.admin.actions.clockReset();

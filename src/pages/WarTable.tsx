@@ -49,7 +49,12 @@ export function WarTablePage() {
           <div className="text-xs font-semibold uppercase tracking-[0.3em] text-reactor">Scoreboard</div>
           <h1 className="h-display text-5xl sm:text-6xl">Scoreboard</h1>
         </div>
-        <DoomsdayClock size="md" />
+        <div className="flex items-end gap-4">
+          <a href="#/live" target="_blank" rel="noopener" className="btn-ghost btn-sm" title="Timer and scoreboard on one big screen">
+            Big screen ↗
+          </a>
+          <DoomsdayClock size="md" />
+        </div>
       </div>
 
       {s.freezeAt !== null && s.freezeAt <= now && (
@@ -208,7 +213,7 @@ function PortalRace({ standings }: { standings: Standing[] }) {
   );
 }
 
-function Confetti({ trigger }: { trigger: number }) {
+export function Confetti({ trigger }: { trigger: number }) {
   const reduced = usePrefersReducedMotion();
   const [active, setActive] = useState(0);
   useOnBump(trigger, (n) => {

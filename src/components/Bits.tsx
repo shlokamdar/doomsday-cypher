@@ -8,7 +8,7 @@ import { ThemeIcon } from "./Icons";
 
 /* ---------------- Timer ---------------- */
 
-export function DoomsdayClock({ size = "lg", className = "" }: { size?: "sm" | "md" | "lg" | "xl"; className?: string }) {
+export function DoomsdayClock({ size = "lg", className = "" }: { size?: "sm" | "md" | "lg" | "xl" | "xxl"; className?: string }) {
   const { view } = useBackend();
   const now = useNow(500);
   const s = view.settings;
@@ -31,7 +31,7 @@ export function DoomsdayClock({ size = "lg", className = "" }: { size?: "sm" | "
             ? "Final minutes"
             : "Time left";
   const color = phase === "ended" ? "text-breach" : phase === "idle" ? "text-steel" : low ? "text-breach" : "text-gold";
-  const sizes = { sm: "text-2xl", md: "text-4xl", lg: "text-5xl sm:text-6xl", xl: "text-6xl sm:text-8xl" };
+  const sizes = { sm: "text-2xl", md: "text-4xl", lg: "text-5xl sm:text-6xl", xl: "text-6xl sm:text-8xl", xxl: "text-7xl sm:text-9xl lg:text-[11rem]" };
   return (
     <div className={`text-center ${className}`} role="timer" aria-label={`${label}: ${text}`}>
       <div className="text-[10px] font-semibold uppercase tracking-[0.35em] text-steel/60">{label}</div>

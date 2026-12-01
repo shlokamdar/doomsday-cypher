@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Emblem } from "../components/Art";
 import { clockTime, CountUp, DoomsdayClock } from "../components/Bits";
@@ -55,6 +55,28 @@ export function LiveScreenPage() {
 
   const top = Math.max(1, standings[0]?.power ?? 1);
 
+  // Who just moved, and who just scored: compared with the standings shown a moment ago.
+  const [moves, setMoves] = useState<Record<string, Move>>({});
+  const [gains, setGains] = useState<Record<string, Gain>>({});
+  const prev = useRef<Map<string, { rank: number; power: number }> | null>(null);
+  useEffect(() => {
+    const before = prev.current;
+    prev.current = new Map(standings.map((r) => [r.teamId, { rank: r.rank, power: r.power }]));
+    if (!before) return;
+    const at = Date.now();
+    const mv: Record<string, Move> = {};
+    const gn: Record<string, Gain> = {};
+    for (const r of standings) {
+      const o = before.get(r.teamId);
+      if (!o) continue;
+      if (r.rank !== o.rank) mv[r.teamId] = { by: o.rank - r.rank, at };
+      if (r.power !== o.power) gn[r.teamId] = { pts: r.power - o.power, at };
+    }
+    if (Object.keys(mv).length) setMoves((m) => ({ ...m, ...mv }));
+    if (Object.keys(gn).length) setGains((g) => ({ ...g, ...gn }));
+  }, [standings]);
+  const fresh = (x?: { at: number }) => !!x && Date.now() - x.at < MOVE_MS;
+
   return (
     <div className="relative flex min-h-screen flex-col px-4 py-5 sm:px-8 lg:px-12">
       <header className="grid items-center gap-4 lg:grid-cols-[1fr_auto_1fr]">
@@ -64,7 +86,7 @@ export function LiveScreenPage() {
             DOOMSDAY <span className="text-reactor">CYPHER</span>
           </div>
         </div>
-        <DoomsdayClock size="xl" />
+        <DoomsdayClock size="xxl" />
         <div className="flex justify-center lg:justify-end">
           <StatusChip frozen={frozen} hidden={hidden} freezeAt={s.freezeAt} phase={phase} />
         </div>
@@ -101,13 +123,29 @@ export function LiveScreenPage() {
                   {standings.map((r) => {
                     const color = teamColor(r.teamId, view.teams);
                     const lead = r.rank === 1 && r.power > 0;
+                    const mv = fresh(moves[r.teamId]) ? moves[r.teamId] : null;
+                    const gain = fresh(gains[r.teamId]) ? gains[r.teamId] : null;
+                    const flash = mv ? (mv.by > 0 ? "#2BD67B" : "#E0408A") : null;
                     return (
                       <motion.li
                         key={r.teamId}
                         layout
-                        transition={{ type: "spring", stiffness: 140, damping: 22 }}
+                        transition={{ type: "spring", stiffness: 90, damping: 18 }}
                         className={`relative overflow-hidden rounded-md border ${lead ? "border-gold/60 bg-gold/10" : "border-white/5 bg-void/50"}`}
+                        style={{ zIndex: mv && mv.by > 0 ? 2 : 1 }}
                       >
+                        {flash && (
+                          /* a coloured glow sweeps over the row: green when it climbs, pink when it drops */
+                          <motion.div
+                            key={mv!.at}
+                            className="pointer-events-none absolute inset-0 rounded-md"
+                            initial={{ opacity: 0.9, boxShadow: `inset 0 0 0 3px ${flash}, 0 0 32px ${flash}` }}
+                            animate={{ opacity: [0.9, 0.35, 0.9, 0.35, 0], boxShadow: `inset 0 0 0 3px ${flash}, 0 0 32px ${flash}` }}
+                            transition={{ duration: 3.2, ease: "easeOut" }}
+                            style={{ background: `linear-gradient(90deg, ${flash}40, transparent 70%)` }}
+                            aria-hidden
+                          />
+                        )}
                         <div
                           className="absolute inset-y-0 left-0 transition-[width] duration-1000"
                           style={{ width: `${(Math.max(0, r.power) / top) * 100}%`, background: `linear-gradient(90deg, transparent, ${color}2e)` }}
@@ -115,6 +153,24 @@ export function LiveScreenPage() {
                         />
                         <div className="relative flex items-center gap-3 px-3 py-2.5 sm:gap-5 sm:px-5 sm:py-3">
                           <span className={`w-10 text-center font-display text-4xl sm:text-5xl ${lead ? "text-gold" : "text-steel/70"}`}>{r.rank}</span>
+                          <span className="flex w-12 justify-center" aria-live="polite">
+                            <AnimatePresence>
+                              {mv && (
+                                <motion.span
+                                  key={mv.at}
+                                  initial={{ opacity: 0, y: mv.by > 0 ? 18 : -18, scale: 0.6 }}
+                                  animate={{ opacity: 1, y: 0, scale: [0.6, 1.35, 1] }}
+                                  exit={{ opacity: 0, scale: 0.6 }}
+                                  transition={{ duration: 0.6 }}
+                                  className={`flex items-center gap-0.5 rounded-full px-2 py-0.5 font-display text-2xl ${mv.by > 0 ? "bg-reactor/20 text-reactor" : "bg-breach/20 text-breach"}`}
+                                  aria-label={mv.by > 0 ? `up ${mv.by}` : `down ${-mv.by}`}
+                                >
+                                  {mv.by > 0 ? <Icon.Up size={18} /> : <Icon.Down size={18} />}
+                                  {Math.abs(mv.by)}
+                                </motion.span>
+                              )}
+                            </AnimatePresence>
+                          </span>
                           <span className="relative">
                             {lead && (
                               <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-gold drop-shadow-[0_0_8px_#F2B33D]" aria-hidden>
@@ -130,7 +186,23 @@ export function LiveScreenPage() {
                               {r.hintSpend > 0 && <span className="ml-3 text-breach">−{r.hintSpend} on hints</span>}
                             </span>
                           </span>
-                          <CountUp value={r.power} className="font-display text-4xl text-reactor sm:text-5xl" />
+                          <span className="relative">
+                            <AnimatePresence>
+                              {gain && (
+                                <motion.span
+                                  key={gain.at}
+                                  initial={{ opacity: 0, y: 10 }}
+                                  animate={{ opacity: [0, 1, 1, 0], y: -34 }}
+                                  transition={{ duration: 3, times: [0, 0.15, 0.7, 1] }}
+                                  className={`pointer-events-none absolute right-0 top-0 font-display text-3xl ${gain.pts > 0 ? "text-reactor" : "text-breach"}`}
+                                  aria-hidden
+                                >
+                                  {gain.pts > 0 ? `+${gain.pts}` : `−${-gain.pts}`}
+                                </motion.span>
+                              )}
+                            </AnimatePresence>
+                            <CountUp value={r.power} className="font-display text-4xl text-reactor sm:text-5xl" />
+                          </span>
                         </div>
                       </motion.li>
                     );
@@ -179,6 +251,11 @@ export function LiveScreenPage() {
     </div>
   );
 }
+
+/** How long a "moved up / down" badge and glow stay on a row. */
+const MOVE_MS = 6000;
+type Move = { by: number; at: number };
+type Gain = { pts: number; at: number };
 
 function StatusChip({ frozen, hidden, freezeAt, phase }: { frozen: boolean; hidden: boolean; freezeAt: number | null; phase: string }) {
   const base = "rounded-full border px-4 py-1.5 text-sm font-semibold uppercase tracking-[0.2em]";
